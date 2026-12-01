@@ -12,7 +12,7 @@ export const TYPES = {
 export const MAIN_TYPES = ["hallen", "frei", "spass", "therme", "natur"];
 
 /**
- * Check-in-Regeln. Der Server prüft dieselben Werte (supabase/migrations/0001_init.sql,
+ * Check-in-Regeln. Der Server prüft dieselben Werte (supabase/schema.sql,
  * Funktion check_in) – die App prüft sie vorab nur, um gute Meldungen zu zeigen.
  */
 export const RULES = {
