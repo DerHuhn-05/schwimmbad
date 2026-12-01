@@ -20,12 +20,28 @@ npm run build   # Produktions-Build nach dist/
 
 ## Mit Supabase verbinden
 
-1. Projekt auf [supabase.com](https://supabase.com) anlegen, Region **EU (Frankfurt)**.
-2. Im SQL-Editor `supabase/migrations/0001_init.sql` ausführen (oder `supabase db push`). Das legt Tabellen, Zugriffsregeln (RLS), den privaten Foto-Bucket und die Check-in-Funktionen an.
-3. `.env.example` nach `.env` kopieren und `VITE_SUPABASE_URL` sowie `VITE_SUPABASE_ANON_KEY` eintragen (Projekt-Einstellungen › API).
-4. Unter Authentication › URL Configuration die Adresse der App als Site URL und Redirect URL eintragen (lokal `http://localhost:5173`, live `https://<user>.github.io/schwimmbad/`).
+Bahnfrei teilt sich das Supabase-Projekt mit **Zela-2027** (der kostenlose Plan erlaubt nur zwei Projekte). Damit sich die beiden Apps nicht in die Quere kommen, liegt Bahnfrei komplett getrennt:
+
+| Bereich | Zela-2027 | Bahnfrei |
+| --- | --- | --- |
+| Tabellen und Funktionen | Schema `public`, Tabellen `zela_*` | eigenes Schema `bahnfrei` |
+| Anmeldung | eigene Konten in `zela_users` | Supabase Auth; Profil nur für Konten mit `app = 'bahnfrei'` |
+| Dateien | `zela_files` in der Datenbank | Storage-Bucket `bahnfrei-photos`, Regeln `bahnfrei_*` |
+| Server | Edge Function `api` | keine |
+| Schema-Änderungen | Migrationen über die GitHub-Verbindung von `zela-2027` | nur per SQL-Editor, nie `supabase db push` |
+
+1. Im bestehenden Projekt (Region EU/Frankfurt) im SQL-Editor `supabase/schema.sql` ausführen. Das legt das Schema `bahnfrei` mit Tabellen, Zugriffsregeln (RLS), dem privaten Foto-Bucket und den Check-in-Funktionen an. An den `zela_*`-Tabellen ändert es nichts.
+2. In den Data-API-Einstellungen (je nach Dashboard-Version Integrations › Data API › Settings oder Project Settings › API) unter **Exposed schemas** `bahnfrei` hinzufügen – `public` bleibt drin, sonst ist Zela betroffen, falls es die Schnittstelle nutzt. Ohne diesen Schritt antwortet die Schnittstelle mit „Invalid schema: bahnfrei“ (PGRST106).
+3. `.env.example` nach `.env` kopieren und `VITE_SUPABASE_URL` sowie `VITE_SUPABASE_ANON_KEY` eintragen (Projekt-Einstellungen › API). Es sind dieselben Werte wie für das Projekt von Zela – der Schlüssel ist öffentlich, die `zela_*`-Tabellen sind über RLS ohne Regeln gesperrt.
+4. Unter Authentication › URL Configuration die Adresse der App als Site URL und Redirect URL eintragen (lokal `http://localhost:5173`, live `https://<user>.github.io/schwimmbad/`). Zela nutzt Supabase Auth nicht und ist davon nicht betroffen.
 5. Bäder importieren (siehe unten).
-6. Sich selbst zum Admin machen (für die Prüf-Warteschlange): `update profile_settings set is_admin = true where user_id = '<deine-id>';`
+6. Sich selbst zum Admin machen (für die Prüf-Warteschlange): `update bahnfrei.profile_settings set is_admin = true where user_id = '<deine-id>';`
+
+**Warum nicht `supabase db push`?** Die Migrations-Historie des Projekts gehört der GitHub-Verbindung von `zela-2027`. Ein Push aus diesem Repo würde dort eine Version eintragen, die es in `zela-2027/supabase/migrations` nicht gibt – danach bricht das Einspielen der Zela-Migrationen ab. Deshalb liegt das Schema bewusst nicht unter `supabase/migrations`.
+
+**Speicherplatz im Blick behalten:** Beide Apps teilen sich 500 MB Datenbank. Zela speichert Fotos und PDFs direkt in der Datenbank, Bahnfrei die Flächen aller Bäder. Wird das Kontingent überschritten, drohen Einschränkungen (Fehler 402, im schlimmsten Fall nur-lesen) – und zwar für beide Apps. Deshalb zuerst nur Europa importieren und unter Reports › Database die Größe prüfen (Bahnfrei allein: `select pg_size_pretty(sum(pg_total_relation_size(c.oid))) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'bahnfrei';`). Fotos liegen im Storage und zählen extra (1 GB).
+
+**Service-Role-Key:** Der Schlüssel für den Import hat Vollzugriff auf das ganze Projekt, also auch auf die Daten von Zela. Nur lokal oder als GitHub-Secret verwenden, nie ins Frontend.
 
 ## Bäder aus OpenStreetMap importieren
 
@@ -64,7 +80,7 @@ Der Standort wird **nie gespeichert** – nur das Bad des Check-ins. Check-ins, 
 Die Regeln sind gegen ein echtes Postgres + PostGIS getestet:
 
 ```bash
-psql -d test -f supabase/tests/supabase_stub.sql -f supabase/migrations/0001_init.sql
+psql -d test -f supabase/tests/supabase_stub.sql -f supabase/schema.sql
 psql -d test -f supabase/tests/rules_test.sql   # jede Zeile muss "t" oder "ok …" sein
 ```
 
@@ -78,7 +94,7 @@ src/
   lib/               Regeln, Statistik & Badges, Geometrie, Icons, Konstanten
   views/             Karte, Sammlung, Bad-Seite, Freunde, Badges, Profil, Check-in, Onboarding
   styles/            Design-Tokens (Bahnfrei-Branding) und Komponenten
-supabase/migrations  Datenbankschema, Regeln, Zugriffsrechte
+supabase/schema.sql  Datenbankschema (Schema bahnfrei), Regeln, Zugriffsrechte
 scripts/import-osm.mjs
 ```
 

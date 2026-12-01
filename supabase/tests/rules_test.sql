@@ -1,13 +1,14 @@
--- Prüft die Check-in-Regeln und Zugriffsregeln. Ausführen nach supabase_stub.sql und der Migration.
+-- Prüft die Check-in-Regeln und Zugriffsregeln. Ausführen nach supabase_stub.sql und supabase/schema.sql.
 \set ON_ERROR_STOP 1
-set search_path = public, extensions; -- wie in Supabase
-grant all on all tables in schema public to authenticated, anon, service_role;
+set search_path = bahnfrei, extensions; -- wie der Bahnfrei-Client (Schema bahnfrei)
 grant select, insert, delete on storage.objects to authenticated;
 
 insert into auth.users (id, email, raw_user_meta_data) values
- ('00000000-0000-0000-0000-00000000000a', 'a@x', '{"username":"anna","age_confirmed":true,"tos_accepted":true}'),
- ('00000000-0000-0000-0000-00000000000b', 'b@x', '{"username":"ben"}'),
- ('00000000-0000-0000-0000-00000000000c', 'c@x', '{"username":"cem"}');
+ ('00000000-0000-0000-0000-00000000000a', 'a@x', '{"app":"bahnfrei","username":"anna","age_confirmed":true,"tos_accepted":true}'),
+ ('00000000-0000-0000-0000-00000000000b', 'b@x', '{"app":"bahnfrei","username":"ben"}'),
+ ('00000000-0000-0000-0000-00000000000c', 'c@x', '{"app":"bahnfrei","username":"cem"}'),
+ -- Konto einer anderen App im selben Projekt: darf kein Bahnfrei-Profil bekommen
+ ('00000000-0000-0000-0000-00000000000f', 'z@x', '{}');
 
 -- Agrippabad als kleines Rechteck, Stadionbad etwas weiter weg, Bondi weit weg
 insert into baths (id, name, type, city, country_code, continent, geom) values
@@ -68,8 +69,8 @@ update friendships set status = 'accepted' where requester = '00000000-0000-0000
 -- Foto: ohne Bestätigung abgelehnt, mit Bestätigung erlaubt
 select pg_temp.expect_error($$insert into photos (checkin_id, path, no_people_confirmed) values ((select id from checkins limit 1), 'x', false)$$, 'no_people_confirmed');
 insert into photos (checkin_id, path, no_people_confirmed) values ((select id from checkins limit 1), '00000000-0000-0000-0000-00000000000a/c/1.jpg', true);
-insert into storage.objects (bucket_id, name) values ('photos', '00000000-0000-0000-0000-00000000000a/c/1.jpg');
-select pg_temp.expect_error($$insert into storage.objects (bucket_id, name) values ('photos', '00000000-0000-0000-0000-00000000000b/c/1.jpg')$$, 'row-level security');
+insert into storage.objects (bucket_id, name) values ('bahnfrei-photos', '00000000-0000-0000-0000-00000000000a/c/1.jpg');
+select pg_temp.expect_error($$insert into storage.objects (bucket_id, name) values ('bahnfrei-photos', '00000000-0000-0000-0000-00000000000b/c/1.jpg')$$, 'row-level security');
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select count(*) = 1 as friend_sees_checkin from checkins;
