@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Testet das Bahnfrei-Schema gegen Postgres + PostGIS, zusammen mit den Migrationen von zela-2027.
+#   PGHOST=… PGPORT=… ZELA=../zela-2027 supabase/tests/run.sh
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+DB=bahnfrei_test
+P="psql -X -q -v ON_ERROR_STOP=1 -U ${PGUSER:-postgres}"
+MIG=supabase/migrations/20261202000000_bahnfrei_init.sql
+ZELA_MIG=$(ls "${ZELA:-../zela-2027}"/supabase/migrations/*.sql 2>/dev/null || true)
+
+fresh() { $P -d postgres -c "drop database if exists $DB" -c "create database $DB"; $P -d $DB -f supabase/tests/supabase_stub.sql; }
+snap() { $P -d $DB -At -f supabase/tests/coexist_snapshot.sql; }
+
+echo "1) zela-2027 zuerst, dann Bahnfrei"
+fresh
+for f in $ZELA_MIG; do $P -d $DB -f "$f"; done
+before=$(snap)
+$P -d $DB -f $MIG
+after=$(snap)
+[ "$before" = "$after" ] && echo "   ok: zela-Objekte unverändert" || { echo "   FEHLER: Objekte außerhalb von bahnfrei verändert"; exit 1; }
+
+echo "2) zela-2027-Migrationen danach erneut (GitHub-Verbindung) – dürfen nicht scheitern"
+for f in $ZELA_MIG; do $P -d $DB -f "$f"; done
+echo "   ok"
+
+echo "3) Bahnfrei zuerst, dann zela-2027"
+fresh
+$P -d $DB -f $MIG
+for f in $ZELA_MIG; do $P -d $DB -f "$f"; done
+echo "   ok"
+
+echo "4) Regeln und Zugriffsrechte"
+out=$($P -d $DB -At -f supabase/tests/rules_test.sql 2>&1 | grep -vE '^(SET|GRANT|INSERT|CREATE|UPDATE|DELETE|RESET|ALTER|)$' || true)
+echo "$out" | sed 's/^/   /'
+if echo "$out" | grep -qE 'FAIL|ERROR|^f$|\|f$|^f\|'; then echo "   FEHLER"; exit 1; fi
+echo "Alles ok."

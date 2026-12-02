@@ -1,11 +1,18 @@
-// Supabase-Backend. Schema und Regeln: supabase/migrations/0001_init.sql
+// Supabase-Backend. Schema und Regeln: supabase/migrations/20261202000000_bahnfrei_init.sql
 import { createClient } from "@supabase/supabase-js";
 import { ApiError } from "./errors.js";
+
+// Eigenes Schema und eigener Bucket – das Supabase-Projekt teilt sich Bahnfrei mit zela-2027.
+const SCHEMA = "bahnfrei";
+const BUCKET = "bahnfrei-photos";
 
 const KNOWN = ["accuracy", "too_far", "cooldown", "same_bath", "missing_required", "not_signed_in", "undo_window", "edit_window"];
 
 export function createSupabaseApi(url, key) {
-  const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+  const sb = createClient(url, key, {
+    db: { schema: SCHEMA },
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: "bahnfrei-auth" },
+  });
   let me = null; // { id, username, ...settings }
 
   const fail = (error) => {
@@ -29,7 +36,7 @@ export function createSupabaseApi(url, key) {
   async function withPhotoUrls(list) {
     const paths = list.flatMap((c) => c.photos.map((p) => p.path));
     if (!paths.length) return list;
-    const { data } = await sb.storage.from("photos").createSignedUrls(paths, 3600);
+    const { data } = await sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
     const urls = Object.fromEntries((data || []).map((d) => [d.path, d.signedUrl]));
     for (const c of list) for (const p of c.photos) p.url = urls[p.path];
     return list;
@@ -64,7 +71,7 @@ export function createSupabaseApi(url, key) {
       if (!ok) throw new ApiError("username_taken");
       const { data, error } = await sb.auth.signUp({
         email, password,
-        options: { data: { username, age_confirmed: !!ageConfirmed, tos_accepted: !!tosAccepted }, emailRedirectTo: location.origin + location.pathname },
+        options: { data: { app: "bahnfrei", username, age_confirmed: !!ageConfirmed, tos_accepted: !!tosAccepted }, emailRedirectTo: location.origin + location.pathname },
       });
       if (error) throw new ApiError(error.message.includes("registered") ? "email_taken" : "signup_failed", error.message);
       if (!data.session) return { user: null, needsConfirmation: true };
@@ -171,19 +178,19 @@ export function createSupabaseApi(url, key) {
     async uploadPhoto(checkinId, blob) {
       const uid = need();
       const path = `${uid}/${checkinId}/${crypto.randomUUID()}.jpg`;
-      const up = await sb.storage.from("photos").upload(path, blob, { contentType: "image/jpeg" });
+      const up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg" });
       fail(up.error);
       const { data, error } = await sb.from("photos").insert({ checkin_id: checkinId, path, no_people_confirmed: true }).select().single();
       if (error) {
-        await sb.storage.from("photos").remove([path]);
+        await sb.storage.from(BUCKET).remove([path]);
         fail(error);
       }
-      const { data: s } = await sb.storage.from("photos").createSignedUrl(path, 3600);
+      const { data: s } = await sb.storage.from(BUCKET).createSignedUrl(path, 3600);
       return { id: data.id, path, url: s?.signedUrl };
     },
     async deletePhoto(_checkinId, photoId) {
       const { data } = await sb.from("photos").select("path").eq("id", photoId).single();
-      if (data) await sb.storage.from("photos").remove([data.path]);
+      if (data) await sb.storage.from(BUCKET).remove([data.path]);
       const { error } = await sb.from("photos").delete().eq("id", photoId);
       fail(error);
     },

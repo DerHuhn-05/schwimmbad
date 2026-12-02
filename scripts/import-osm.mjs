@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Importiert öffentliche Bäder aus OpenStreetMap (Overpass API) in die Supabase-Tabelle `baths`.
+ * Importiert öffentliche Bäder aus OpenStreetMap (Overpass API) in die Supabase-Tabelle `bahnfrei.baths`.
  *
  *   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/import-osm.mjs DE AT CH
  *   node scripts/import-osm.mjs DE --dry-run          # nur zählen, nichts schreiben
@@ -145,7 +145,7 @@ async function upsert(rows) {
   for (let i = 0; i < rows.length; i += 500) {
     const res = await fetch(`${url}/rest/v1/baths?on_conflict=id`, {
       method: "POST",
-      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Content-Profile": "bahnfrei", Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify(rows.slice(i, i + 500)),
     });
     if (!res.ok) throw new Error(`Upsert fehlgeschlagen (${res.status}): ${await res.text()}`);
