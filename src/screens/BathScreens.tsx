@@ -1,0 +1,280 @@
+import { useEffect, useState } from 'react';
+import { BATH_TYPES, MAIN_TYPES, api, type Bath, type BathDetail, type BathType, type SuggestionKind } from '../api';
+import { Icon } from '../components/Icon';
+import { Avatar, BathMeta, Chips, Empty, MiniStars, Page, PoolArt, Sheet, Spinner, TypeIcon } from '../components/ui';
+import { countryName, fmtDate, fmtTime, nf } from '../lib/format';
+import { distanceM } from '../lib/geo';
+import { useApp } from '../state/app';
+
+/** Bad-Seite: anonyme Durchschnittswerte, Ausstattung, Freunde, eigene Besuche, Daten verbessern. */
+export function BathPage({ id }: { id: string }) {
+  const app = useApp();
+  const [b, setB] = useState<BathDetail | null | undefined>(undefined);
+  const [suggest, setSuggest] = useState<SuggestionKind | null>(null);
+  useEffect(() => {
+    api.bath(id).then((d) => {
+      setB(d);
+      if (d) app.remember([d]);
+    }).catch((e) => {
+      setB(null);
+      app.notify(e.message, 'error');
+    });
+  }, [id, app.version]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saved = app.bookmarks.includes(id);
+  const toggle = async () => {
+    try {
+      const added = await api.toggleBookmark(id);
+      app.setBookmarks(added ? [...app.bookmarks, id] : app.bookmarks.filter((x) => x !== id));
+      app.notify(added ? 'Auf die Merkliste gesetzt' : 'Von der Merkliste entfernt');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  };
+  const bookmark = (
+    <button className="icon-btn pr" onClick={toggle} aria-pressed={saved} aria-label={saved ? 'Von der Merkliste entfernen' : 'Merken'} style={{ color: saved ? 'var(--pool-ink)' : 'var(--ink)' }}>
+      <Icon name="bookmark" filled={saved} />
+    </button>
+  );
+
+  if (b === undefined) return <Page onBack={app.pop} title="Bad"><Spinner /></Page>;
+  if (b === null) return <Page onBack={app.pop} title="Bad"><Empty icon="alert">Dieses Bad gibt es nicht mehr.</Empty></Page>;
+
+  const mine = app.checkins.filter((c) => c.bath.id === id);
+  const st = b.stats;
+  return (
+    <Page onBack={app.pop} title={b.name} right={bookmark}>
+      <div className="col" style={{ gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>
+        <BathMeta bath={b} distance={app.location.pos ? distanceM(app.location.pos, b) : null} />
+        <h1 className="title-1">{b.name}</h1>
+        <span className="sub">{[...new Set([b.city, b.region, countryName(b.countryCode)].filter(Boolean))].join(', ')}</span>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          {b.seasonal && <span className="pill"><Icon name="sun" className="sm" />Saisonal geöffnet</span>}
+          {b.access && <span className="pill"><Icon name="lock" className="sm" />{b.access}</span>}
+          {b.status === 'seasonal_closed' && <span className="pill"><Icon name="calendar" className="sm" />Gerade saisonal geschlossen</span>}
+          {mine.length > 0 && <span className="pill" style={{ color: 'var(--success)' }}><Icon name="check" className="sm" />{mine.length}× besucht</span>}
+        </div>
+      </div>
+      <PoolArt bath={b} />
+
+      <div className="section">
+        <div className="section-h"><span className="cap">Bewertungen</span>{st.n > 0 && <span className="foot">{nf(st.n)} Check-ins, anonym</span>}</div>
+        {st.n > 0 ? (
+          <div className="card col">
+            <div className="row" style={{ gap: 'var(--space-3)' }}>
+              <b className="disp tabnum" style={{ fontSize: 34, lineHeight: '38px', fontWeight: 800 }}>{nf(st.overall, 1)}</b>
+              <div className="col" style={{ gap: 2 }}><MiniStars value={st.overall} /><span className="foot">Gesamteindruck</span></div>
+            </div>
+            <div className="kv">
+              {[['Sauberkeit', st.clean] as const, ...Object.entries(st.opt)].map(([k, v]) => (
+                <div key={k} style={{ display: 'contents' }}>
+                  <span>{k}</span>
+                  <span className="row" style={{ gap: 'var(--space-2)' }}>
+                    <span className="bar" style={{ width: 96 }}><span style={{ width: `${(v / 5) * 100}%` }} /></span>
+                    <span className="tabnum foot" style={{ width: 24 }}>{nf(v, 1)}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+              {st.temp && <span className="pill"><Icon name="temp" className="sm" />meist {st.temp}</span>}
+              {st.crowd && <span className="pill"><Icon name="friends" className="sm" />meist {st.crowd}</span>}
+            </div>
+          </div>
+        ) : (
+          <p className="sub" style={{ margin: 0 }}>Noch keine Bewertungen. Sei die erste Person, die hier eincheckt – dafür gibt es das Pionier-Badge.</p>
+        )}
+      </div>
+
+      {b.features.length > 0 && (
+        <div className="section">
+          <span className="cap">Ausstattung</span>
+          <div className="chips">{b.features.map((x) => <span key={x} className="chip" style={{ cursor: 'default' }}>{x}</span>)}</div>
+        </div>
+      )}
+
+      <div className="section">
+        <span className="cap">Freunde, die hier waren</span>
+        {b.friends.length ? (
+          <div className="list">
+            {b.friends.map((f) => <div key={f.id} className="li" style={{ cursor: 'default' }}><Avatar name={f.username} /><span className="grow t">{f.username}</span></div>)}
+          </div>
+        ) : (
+          <p className="sub" style={{ margin: 0 }}>Noch niemand aus deinem Freundeskreis.</p>
+        )}
+      </div>
+
+      {mine.length > 0 && (
+        <div className="section">
+          <span className="cap">Deine Besuche</span>
+          <div className="list">
+            {mine.map((c) => (
+              <div key={c.id} className="li" style={{ cursor: 'default' }}>
+                <span className="grow">
+                  <span className="t" style={{ display: 'block' }}>{fmtDate(c.at)}, {fmtTime(c.at)}</span>
+                  <span className="sub">{c.req.temp} · {c.req.crowd}{c.meters > 0 && ` · ${nf(c.meters)} m`}</span>
+                </span>
+                <MiniStars value={c.req.overall} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="section">
+        <span className="cap">Daten stimmen nicht?</span>
+        <div className="list">
+          <button className="li" onClick={() => setSuggest('change')}><Icon name="pen" /><span className="grow">Änderung vorschlagen</span><Icon name="chev" className="chev" /></button>
+          <button className="li" onClick={() => setSuggest('seasonal_closed')}><Icon name="calendar" /><span className="grow">Als saisonal geschlossen melden</span><Icon name="chev" className="chev" /></button>
+          <button className="li" onClick={() => setSuggest('closed')} style={{ color: 'var(--lane-ink)' }}><Icon name="alert" /><span className="grow">Als dauerhaft geschlossen melden</span></button>
+        </div>
+        <p className="foot" style={{ margin: 0 }}>Bad-Daten © OpenStreetMap-Mitwirkende (ODbL)</p>
+      </div>
+      {suggest && <SuggestSheet bath={b} kind={suggest} onClose={() => setSuggest(null)} />}
+    </Page>
+  );
+}
+
+const KIND_TITLE: Record<SuggestionKind, string> = {
+  new_bath: 'Bad vorschlagen',
+  change: 'Änderung vorschlagen',
+  seasonal_closed: 'Als saisonal geschlossen melden',
+  closed: 'Als dauerhaft geschlossen melden',
+};
+
+function SuggestSheet({ bath, kind, onClose }: { bath: Bath; kind: SuggestionKind; onClose: () => void }) {
+  const app = useApp();
+  const [name, setName] = useState(bath.name);
+  const [type, setType] = useState<BathType>(bath.type);
+  const [note, setNote] = useState('');
+  const send = async () => {
+    try {
+      await api.suggest(kind, bath.id, kind === 'change' ? { name, type, note } : { note });
+      onClose();
+      app.notify('Danke! Dein Vorschlag liegt jetzt in der Prüf-Warteschlange.', 'success');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  };
+  return (
+    <Sheet label={KIND_TITLE[kind]} onClose={onClose} foot={<button className="btn btn-secondary btn-block pr" onClick={send}>Vorschlag senden</button>}>
+      <h2 className="title-2">{KIND_TITLE[kind]}</h2>
+      <p className="sub" style={{ margin: 0 }}>{bath.name}{bath.city && `, ${bath.city}`}</p>
+      {kind === 'change' && (
+        <>
+          <div className="field">
+            <label className="label" htmlFor="s-n">Name</label>
+            <input className="input" id="s-n" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="field">
+            <div className="label">Badtyp</div>
+            <TypeChips value={type} onChange={setType} />
+          </div>
+        </>
+      )}
+      <div className="field">
+        <label className="label" htmlFor="s-x">Anmerkung</label>
+        <textarea className="input" id="s-x" maxLength={500} placeholder="Was ist dir aufgefallen?" value={note} onChange={(e) => setNote(e.target.value)} />
+      </div>
+      <p className="foot" style={{ margin: 0 }}>Ein Admin prüft jeden Vorschlag. Angenommene Vorschläge zählen für das Badge „Kartograf“.</p>
+    </Sheet>
+  );
+}
+
+function TypeChips({ value, onChange }: { value: BathType | null; onChange: (t: BathType) => void }) {
+  const names = MAIN_TYPES.map((t) => BATH_TYPES[t].name);
+  return <Chips label="Badtyp" options={names} value={value ? BATH_TYPES[value].name : null} onChange={(n) => onChange(MAIN_TYPES[names.indexOf(n)])} />;
+}
+
+/** Suche nach Name oder Stadt. */
+export function SearchPage() {
+  const app = useApp();
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<Bath[] | null>(null);
+  useEffect(() => {
+    if (q.trim().length < 2) return setRes(null);
+    const t = setTimeout(() => api.searchBaths(q).then((r) => (setRes(r), app.remember(r))).catch(() => setRes([])), 250);
+    return () => clearTimeout(t);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Page onBack={app.pop} title="Bad suchen">
+      <h1 className="title-1" style={{ marginTop: 'var(--space-3)' }}>Bad suchen</h1>
+      <div className="col" style={{ marginTop: 'var(--space-4)' }}>
+        <input className="input" type="search" placeholder="Name oder Stadt" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Bad suchen" />
+        {res && (
+          <div className="list">
+            {res.length === 0 && <p className="sub" style={{ padding: 16, margin: 0 }}>Nichts gefunden.</p>}
+            {res.map((b) => (
+              <button key={b.id} className="li" onClick={() => app.push({ kind: 'bath', id: b.id })}>
+                <TypeIcon bath={b} />
+                <span className="grow"><span className="t" style={{ display: 'block' }}>{b.name}</span><BathMeta bath={b} /></span>
+                <Icon name="chev" className="chev" />
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="foot" style={{ margin: 0 }}>
+          Dein Bad fehlt? <button className="link" onClick={() => app.push({ kind: 'addBath', name: q })}>Bad vorschlagen</button>
+        </p>
+      </div>
+    </Page>
+  );
+}
+
+/** Neues Bad vorschlagen – mit „Meintest du …?“, damit keine Doppelten entstehen. */
+export function AddBathPage({ name: initial = '' }: { name?: string }) {
+  const app = useApp();
+  const [name, setName] = useState(initial);
+  const [city, setCity] = useState('');
+  const [type, setType] = useState<BathType | null>(null);
+  const [dupes, setDupes] = useState<Bath[]>([]);
+  useEffect(() => {
+    if (name.trim().length < 3) return setDupes([]);
+    const t = setTimeout(() => api.searchBaths(name).then((r) => setDupes(r.slice(0, 4))).catch(() => {}), 300);
+    return () => clearTimeout(t);
+  }, [name]);
+  const pos = app.location.pos;
+  const send = async () => {
+    try {
+      await api.suggest('new_bath', null, { name: name.trim(), city: city.trim(), type, point: pos ? { lat: pos.lat, lng: pos.lon } : null });
+      app.pop();
+      app.notify('Danke! Wir prüfen deinen Vorschlag.', 'success');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  };
+  return (
+    <Page onBack={app.pop} title="Bad vorschlagen">
+      <h1 className="title-1" style={{ marginTop: 'var(--space-3)' }}>Bad vorschlagen</h1>
+      <div className="col" style={{ marginTop: 'var(--space-4)', gap: 'var(--space-4)' }}>
+        <div className="field">
+          <label className="label" htmlFor="a-n">Name</label>
+          <input className="input" id="a-n" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Stadtbad Mitte" />
+        </div>
+        {dupes.length > 0 && (
+          <div className="list">
+            <p className="cap" style={{ padding: 'var(--space-3) var(--space-4) 0', margin: 0 }}>Meintest du …?</p>
+            {dupes.map((b) => (
+              <button key={b.id} className="li" onClick={() => app.push({ kind: 'bath', id: b.id })}>
+                <span className="grow"><span className="t" style={{ display: 'block' }}>{b.name}</span><span className="sub">{b.city}</span></span>
+                <Icon name="chev" className="chev" />
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="field">
+          <label className="label" htmlFor="a-c">Stadt</label>
+          <input className="input" id="a-c" value={city} onChange={(e) => setCity(e.target.value)} />
+        </div>
+        <div className="field">
+          <div className="label">Badtyp</div>
+          <TypeChips value={type} onChange={setType} />
+        </div>
+        <p className="foot" style={{ margin: 0 }}>
+          {pos ? `Wir speichern dazu den Punkt, an dem du gerade bist (± ${nf(app.location.accuracy ?? 0)} m) – nur für diesen Vorschlag.` : 'Tipp: Ist dein Standort freigegeben, können wir das Bad genau einzeichnen.'}
+        </p>
+        <button className="btn btn-secondary btn-block pr" disabled={!name.trim()} onClick={send}>Vorschlag senden</button>
+      </div>
+    </Page>
+  );
+}

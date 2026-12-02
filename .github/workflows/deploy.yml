@@ -1,20 +1,18 @@
-name: Test & Deploy
-
+# Testet und baut die Web-App und veröffentlicht sie kostenlos auf GitHub Pages.
+# Secrets: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (ohne sie bricht der Build ab)
+name: Web-App veröffentlichen
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
   pages: write
   id-token: write
-
 concurrency:
   group: pages
   cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,26 +24,24 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - name: Prüfen, ob Supabase verbunden ist
+      - name: Zugangsdaten prüfen
+        if: github.event_name != 'pull_request'
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
-            echo "::warning title=Demo-Version::Die Secrets VITE_SUPABASE_URL und/oder VITE_SUPABASE_ANON_KEY fehlen. Veröffentlicht wird die Demo-Version ohne echte Konten."
+            echo "::error title=Secrets fehlen::VITE_SUPABASE_URL und VITE_SUPABASE_ANON_KEY unter Settings › Secrets and variables › Actions anlegen. Ohne sie kann sich niemand anmelden."
+            exit 1
           fi
-      - name: Build
-        run: npm run build
+      - run: npm run build
         env:
-          VITE_BASE: /${{ github.event.repository.name }}/
-          # Ohne diese Secrets wird die Demo-Version gebaut.
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with:
           path: dist
-
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: build

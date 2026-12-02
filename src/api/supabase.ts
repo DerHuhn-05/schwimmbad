@@ -1,0 +1,410 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { LatLon } from '../lib/geo';
+import {
+  ApiError,
+  type Api, type Bath, type BathDetail, type BathType, type Bounds, type CheckIn, type CheckInRefusal, type FeedItem,
+  type Friends, type NearbyBath, type NotifyPrefs, type Photo, type PublicProfile, type Rating, type Reaction,
+  type ReportReason, type SignUpData, type SuggestionKind, type User,
+} from './types';
+
+// Echtes Backend (supabase/schema.sql). Alle Regeln prüft der Server; die App zeigt nur an.
+// Das Supabase-Projekt wird mit zela-2027 geteilt: Bahnfrei nutzt nur das Schema "bahnfrei"
+// und den Bucket "bahnfrei-photos".
+const SCHEMA = 'bahnfrei';
+const BUCKET = 'bahnfrei-photos';
+const TIMEOUT_MS = 15_000;
+const UPLOAD_TIMEOUT_MS = 60_000;
+
+type Row = Record<string, any>;
+
+const NOTIFY_DEFAULTS: NotifyPrefs = { req: true, friend: false, badge: true, incomplete: true, season: true, mail: true };
+const REFUSALS: CheckInRefusal[] = ['accuracy', 'too_far', 'cooldown', 'same_bath', 'missing_required', 'not_signed_in'];
+
+/** fetch mit Zeitlimit: im Bad ist das Netz oft schlecht, ein hängender Kreisel hilft niemandem */
+function timedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const upload = /\/storage\/v1\/object\//.test(url) && (init.method ?? 'GET').toUpperCase() !== 'GET';
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, upload ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
+  init.signal?.addEventListener('abort', () => ctrl.abort(), { once: true });
+  return fetch(input, { ...init, signal: ctrl.signal })
+    .catch((e) => {
+      throw timedOut ? new Error('Zeitüberschreitung') : e;
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+function translate(msg: string): string {
+  if (/Invalid login credentials/i.test(msg)) return 'E-Mail oder Passwort stimmen nicht.';
+  if (/Email not confirmed/i.test(msg)) return 'Bitte bestätige zuerst deine E-Mail-Adresse. Der Link ist in deinem Postfach.';
+  if (/already registered/i.test(msg)) return 'Mit dieser E-Mail-Adresse gibt es schon ein Konto. Melde dich an.';
+  if (/profiles_username_lower|duplicate key.*username/i.test(msg)) return 'Diesen Benutzernamen gibt es schon.';
+  if (/Database error saving new user/i.test(msg)) return 'Das Konto konnte nicht angelegt werden. Prüf den Benutzernamen.';
+  if (/Password should be at least/i.test(msg)) return 'Das Passwort ist zu kurz.';
+  if (/should be different|same.*password/i.test(msg)) return 'Das neue Passwort muss sich vom alten unterscheiden.';
+  if (/rate limit|only request this after|security purposes/i.test(msg)) return 'Gerade wurden zu viele E-Mails verschickt. Versuch es in ein paar Minuten noch einmal.';
+  if (/schema must be one of|Invalid schema/i.test(msg)) return 'Die Datenbank ist noch nicht freigegeben (Schema „bahnfrei“). Siehe README, Schritt „Schema freigeben“.';
+  if (/mime type|payload too large|exceeded the maximum/i.test(msg)) return 'Dieses Bild können wir nicht speichern. Versuch ein anderes Foto.';
+  if (/Zeitüberschreitung|timeout|AbortError/i.test(msg)) return 'Der Server antwortet gerade nicht. Prüf deine Verbindung und versuch es noch einmal.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Keine Verbindung. Prüf dein Internet und versuch es noch einmal.';
+  return msg;
+}
+
+/** Fehler aus Supabase in eine verständliche Meldung (und bei Check-ins in einen Grund) übersetzen */
+function fail(error: { message: string; details?: string | null } | null): void {
+  if (!error) return;
+  const code = REFUSALS.find((r) => error.message === r || error.message.includes(r));
+  if (code) {
+    const until = error.details && !isNaN(Date.parse(error.details)) ? Date.parse(error.details) : undefined;
+    throw new ApiError(code, undefined, until);
+  }
+  throw new Error(translate(error.message));
+}
+
+function must<T>(res: { data: T; error: { message: string; details?: string | null } | null }): NonNullable<T> {
+  fail(res.error);
+  return res.data as NonNullable<T>;
+}
+
+function toBath(r: Row): Bath {
+  return {
+    id: r.id, name: r.name, type: r.type, lat: r.lat, lon: r.lng, city: r.city ?? '', region: r.region ?? '',
+    countryCode: r.country_code ?? '', continent: r.continent ?? '', features: r.features ?? [], seasonal: !!r.seasonal,
+    access: r.access ?? null, status: r.status ?? 'open',
+  };
+}
+
+const CHECKIN_COLS = 'id, created_at, req, opt, act, meters, dur, note, feats, first_in_bath, baths(*), photos(id, path)';
+
+function toCheckIn(r: Row): CheckIn {
+  return {
+    id: r.id, bath: toBath(r.baths), at: r.created_at, req: r.req, opt: r.opt ?? {}, act: r.act ?? [], meters: r.meters ?? 0,
+    dur: r.dur ?? 0, note: r.note ?? '', feats: r.feats ?? [], firstInBath: !!r.first_in_bath,
+    photos: (r.photos ?? []).map((p: Row) => ({ id: p.id, path: p.path })),
+  };
+}
+
+export class SupabaseApi implements Api {
+  private sb: SupabaseClient<any, any, any>;
+  private me: User | null = null;
+
+  constructor(url: string, key: string) {
+    this.sb = createClient(url, key, {
+      db: { schema: SCHEMA },
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bahnfrei-auth' },
+      global: { fetch: timedFetch },
+    });
+  }
+
+  private uid(): string {
+    if (!this.me) throw new ApiError('not_signed_in');
+    return this.me.id;
+  }
+
+  private async loadMe(id: string, email: string): Promise<User | null> {
+    const [p, s] = await Promise.all([
+      this.sb.from('profiles').select('id, username').eq('id', id).maybeSingle(),
+      this.sb.from('profile_settings').select('*').eq('user_id', id).maybeSingle(),
+    ]);
+    fail(p.error);
+    if (!p.data) return (this.me = null); // Konto einer anderen App im selben Projekt
+    const st = s.data ?? {};
+    this.me = {
+      id, email, username: p.data.username, homeCity: st.home_city ?? '', favType: (st.fav_type as BathType) ?? null,
+      notif: { ...NOTIFY_DEFAULTS, ...(st.notif ?? {}) }, isAdmin: !!st.is_admin,
+    };
+    return this.me;
+  }
+
+  /** Signierte Adressen für private Fotos (eine Stunde gültig) */
+  private async withUrls<T extends { photos: Photo[] }>(items: T[]): Promise<T[]> {
+    const paths = items.flatMap((i) => i.photos.map((p) => p.path));
+    if (!paths.length) return items;
+    const { data } = await this.sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
+    const urls = new Map((data ?? []).map((d) => [d.path, d.signedUrl]));
+    for (const i of items) for (const p of i.photos) p.url = urls.get(p.path) ?? undefined;
+    return items;
+  }
+
+  // ---------- Konto ----------
+
+  async currentUser() {
+    const { data } = await this.sb.auth.getSession();
+    const u = data.session?.user;
+    return u ? this.loadMe(u.id, u.email ?? '') : null;
+  }
+
+  async usernameAvailable(name: string) {
+    return must(await this.sb.rpc('username_available', { p_name: name })) as boolean;
+  }
+
+  async signUp(d: SignUpData) {
+    if (!(await this.usernameAvailable(d.username))) throw new Error('Diesen Benutzernamen gibt es schon. Groß- und Kleinschreibung zählen nicht.');
+    const { data, error } = await this.sb.auth.signUp({
+      email: d.email,
+      password: d.password,
+      options: {
+        // "app" sorgt dafür, dass nur Bahnfrei-Registrierungen ein Bahnfrei-Profil bekommen (geteiltes Projekt)
+        data: { app: 'bahnfrei', username: d.username, age_confirmed: true, tos_accepted: true },
+        emailRedirectTo: location.origin + location.pathname,
+      },
+    });
+    if (error) throw new Error(translate(error.message));
+    if (!data.session || !data.user) return { user: null, needsConfirmation: true };
+    return { user: await this.loadMe(data.user.id, data.user.email ?? ''), needsConfirmation: false };
+  }
+
+  async signIn(email: string, password: string) {
+    const { data, error } = await this.sb.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(translate(error.message));
+    const me = await this.loadMe(data.user.id, data.user.email ?? '');
+    if (!me) {
+      await this.sb.auth.signOut();
+      throw new Error('Zu diesem Konto gibt es kein Bahnfrei-Profil. Leg bitte ein neues Konto an.');
+    }
+    return me;
+  }
+
+  async signOut() {
+    await this.sb.auth.signOut();
+    this.me = null;
+  }
+
+  async resetPassword(email: string) {
+    const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) throw new Error(translate(error.message));
+  }
+
+  async setPassword(password: string) {
+    const { data, error } = await this.sb.auth.updateUser({ password });
+    if (error) throw new Error(translate(error.message));
+    return (await this.loadMe(data.user.id, data.user.email ?? ''))!;
+  }
+
+  async updateUser(patch: Partial<Pick<User, 'homeCity' | 'favType' | 'notif'>>) {
+    const id = this.uid();
+    const next = { ...this.me!, ...patch };
+    must(await this.sb.from('profile_settings').update({ home_city: next.homeCity || null, fav_type: next.favType, notif: next.notif }).eq('user_id', id));
+    return (this.me = next);
+  }
+
+  async deleteAccount() {
+    this.uid();
+    must(await this.sb.rpc('delete_account'));
+    await this.sb.auth.signOut();
+    this.me = null;
+  }
+
+  // ---------- Bäder ----------
+
+  async bathsInBounds(b: Bounds) {
+    const rows = must(await this.sb.rpc('baths_in_bbox', { w: b.west, s: b.south, e: b.east, n: b.north })) as Row[];
+    return rows.map(toBath);
+  }
+
+  async bathsByIds(ids: string[]) {
+    if (!ids.length) return [];
+    const rows = must(await this.sb.from('baths').select('*').in('id', ids.slice(0, 500))) as Row[];
+    return rows.map(toBath);
+  }
+
+  async bath(id: string): Promise<BathDetail | null> {
+    const [b, stats, shape, visits] = await Promise.all([
+      this.sb.from('baths').select('*').eq('id', id).maybeSingle(),
+      this.sb.rpc('bath_stats', { p_id: id }),
+      this.sb.rpc('bath_shape', { p_id: id }),
+      // Zugriffsregeln: nur Check-ins von Freunden (und eigene) sind sichtbar
+      this.me ? this.sb.from('checkins').select('user_id, profiles(id, username)').eq('bath_id', id).neq('user_id', this.me.id).limit(200) : Promise.resolve({ data: [] as Row[] }),
+    ]);
+    fail(b.error);
+    if (!b.data) return null;
+    const s: Row = stats.data ?? {};
+    const friends = new Map<string, PublicProfile>();
+    for (const v of (visits.data ?? []) as Row[]) if (v.profiles) friends.set(v.user_id, { id: v.user_id, username: v.profiles.username });
+    return {
+      ...toBath(b.data),
+      stats: {
+        n: s.n ?? 0, overall: Number(s.overall ?? 0), clean: Number(s.clean ?? 0), temp: s.temp ?? null, crowd: s.crowd ?? null,
+        opt: Object.fromEntries(Object.entries((s.opt ?? {}) as Record<string, unknown>).map(([k, v]) => [k, Number(v)])),
+      },
+      friends: [...friends.values()],
+      shape: (shape.data as GeoJSON.Geometry) ?? null,
+    };
+  }
+
+  async searchBaths(q: string) {
+    const s = q.trim().replace(/[%_,()*]/g, '');
+    if (s.length < 2) return [];
+    const rows = must(await this.sb.from('baths').select('*').or(`name.ilike.%${s}%,city.ilike.%${s}%`).neq('status', 'closed').limit(30)) as Row[];
+    return rows.map(toBath);
+  }
+
+  async nearby(pos: LatLon): Promise<NearbyBath[]> {
+    const rows = must(await this.sb.rpc('nearby_baths', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
+    return rows.map((r) => ({ ...toBath(r.bath), distance: r.dist }));
+  }
+
+  async nearest(pos: LatLon): Promise<NearbyBath | null> {
+    const rows = must(await this.sb.rpc('nearest_bath', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
+    return rows[0] ? { ...toBath(rows[0].bath), distance: rows[0].dist } : null;
+  }
+
+  // ---------- Check-ins ----------
+
+  async myCheckIns() {
+    const rows = must(await this.sb.from('checkins').select(CHECKIN_COLS).eq('user_id', this.uid()).order('created_at', { ascending: false }).limit(5000)) as Row[];
+    return this.withUrls(rows.map(toCheckIn));
+  }
+
+  async checkIn(bathId: string, pos: LatLon, accuracy: number, r: Rating) {
+    this.uid();
+    const row = must(await this.sb.rpc('check_in', {
+      p_bath_id: bathId, p_lat: pos.lat, p_lng: pos.lon, p_accuracy: accuracy, p_req: r.req, p_opt: r.opt, p_act: r.act,
+      p_meters: r.meters || null, p_dur: r.dur || null, p_note: r.note || null, p_feats: r.feats,
+    })) as Row;
+    return toCheckIn(must(await this.sb.from('checkins').select(CHECKIN_COLS).eq('id', row.id).single()) as Row);
+  }
+
+  async updateCheckIn(id: string, r: Rating) {
+    const row = must(await this.sb.from('checkins')
+      .update({ req: r.req, opt: r.opt, act: r.act, meters: r.meters || null, dur: r.dur || null, note: r.note || null, feats: r.feats })
+      .eq('id', id).select(CHECKIN_COLS).single()) as Row;
+    return (await this.withUrls([toCheckIn(row)]))[0];
+  }
+
+  async undoCheckIn(id: string) {
+    const { error } = await this.sb.rpc('undo_checkin', { p_id: id });
+    if (error) throw new Error(/undo_window/.test(error.message) ? 'Zurücknehmen geht nur in den ersten 5 Minuten.' : translate(error.message));
+  }
+
+  async uploadPhoto(checkinId: string, photo: Blob) {
+    const path = `${this.uid()}/${checkinId}/${crypto.randomUUID()}.jpg`;
+    fail((await this.sb.storage.from(BUCKET).upload(path, photo, { contentType: 'image/jpeg' })).error);
+    const { data, error } = await this.sb.from('photos').insert({ checkin_id: checkinId, path, no_people_confirmed: true }).select('id').single();
+    if (error) {
+      await this.sb.storage.from(BUCKET).remove([path]);
+      fail(error);
+    }
+    const signed = await this.sb.storage.from(BUCKET).createSignedUrl(path, 3600);
+    return { id: data!.id, path, url: signed.data?.signedUrl };
+  }
+
+  async deletePhoto(photo: Photo) {
+    await this.sb.storage.from(BUCKET).remove([photo.path]);
+    must(await this.sb.from('photos').delete().eq('id', photo.id));
+  }
+
+  async reportPhoto(photoId: string, reason: ReportReason) {
+    const { error } = await this.sb.from('photo_reports').insert({ photo_id: photoId, reason });
+    if (error && !/duplicate key/i.test(error.message)) fail(error);
+  }
+
+  // ---------- Freunde ----------
+
+  async friends(): Promise<Friends> {
+    const id = this.uid();
+    const rows = must(await this.sb.from('friendships').select(
+      'requester, addressee, status, a:profiles!friendships_requester_fkey(id, username), b:profiles!friendships_addressee_fkey(id, username)',
+    )) as Row[];
+    const out: Friends = { friends: [], incoming: [], outgoing: [] };
+    for (const f of rows) {
+      const other: PublicProfile = f.requester === id ? f.b : f.a;
+      if (f.status === 'accepted') out.friends.push({ ...other, bathCount: 0 });
+      else if (f.addressee === id) out.incoming.push(other);
+      else out.outgoing.push(other);
+    }
+    if (out.friends.length) {
+      // Bäder je Freund für die Rangliste (nur unter Freunden sichtbar)
+      const cs = (await this.sb.from('checkins').select('user_id, bath_id').in('user_id', out.friends.map((f) => f.id)).limit(20_000)).data ?? [];
+      const per = new Map<string, Set<string>>();
+      for (const c of cs as Row[]) (per.get(c.user_id) ?? per.set(c.user_id, new Set()).get(c.user_id)!).add(c.bath_id);
+      for (const f of out.friends) f.bathCount = per.get(f.id)?.size ?? 0;
+    }
+    return out;
+  }
+
+  async requestFriend(username: string) {
+    const id = this.uid();
+    const { data } = await this.sb.from('profiles').select('id').ilike('username', username.replace(/[%_]/g, '')).maybeSingle();
+    if (!data || data.id === id) throw new Error(`Niemand heißt „${username}“.`);
+    const { error } = await this.sb.from('friendships').insert({ requester: id, addressee: data.id });
+    if (error && !/duplicate key/i.test(error.message)) fail(error);
+  }
+
+  async respondFriend(userId: string, accept: boolean) {
+    const id = this.uid();
+    const q = this.sb.from('friendships');
+    must(accept
+      ? await q.update({ status: 'accepted' }).eq('requester', userId).eq('addressee', id)
+      : await q.delete().eq('requester', userId).eq('addressee', id));
+  }
+
+  async feed(): Promise<FeedItem[]> {
+    const id = this.uid();
+    const rows = must(await this.sb.from('checkins')
+      .select('id, created_at, req, note, profiles(id, username), baths(*), photos(id, path), reactions(emoji, user_id)')
+      .neq('user_id', id).order('created_at', { ascending: false }).limit(50)) as Row[];
+    const items = rows.map((r): FeedItem => {
+      const reactions: FeedItem['reactions'] = {};
+      for (const x of (r.reactions ?? []) as Row[]) reactions[x.emoji as Reaction] = (reactions[x.emoji as Reaction] ?? 0) + 1;
+      return {
+        id: r.id, user: r.profiles, at: r.created_at, bath: toBath(r.baths), overall: r.req?.overall ?? 0, note: r.note ?? '',
+        photos: (r.photos ?? []).map((p: Row) => ({ id: p.id, path: p.path })), reactions,
+        mine: ((r.reactions ?? []) as Row[]).find((x) => x.user_id === id)?.emoji ?? null,
+      };
+    });
+    return this.withUrls(items);
+  }
+
+  async react(checkinId: string, emoji: Reaction | null) {
+    const id = this.uid();
+    must(emoji
+      ? await this.sb.from('reactions').upsert({ checkin_id: checkinId, user_id: id, emoji })
+      : await this.sb.from('reactions').delete().eq('checkin_id', checkinId).eq('user_id', id));
+  }
+
+  // ---------- Merkliste, Vorschläge, Export ----------
+
+  async bookmarks() {
+    const rows = must(await this.sb.from('bookmarks').select('bath_id').eq('user_id', this.uid())) as Row[];
+    return rows.map((r) => r.bath_id as string);
+  }
+
+  async toggleBookmark(bathId: string) {
+    const id = this.uid();
+    const { data } = await this.sb.from('bookmarks').select('bath_id').eq('user_id', id).eq('bath_id', bathId).maybeSingle();
+    must(data
+      ? await this.sb.from('bookmarks').delete().eq('user_id', id).eq('bath_id', bathId)
+      : await this.sb.from('bookmarks').insert({ bath_id: bathId }));
+    return !data;
+  }
+
+  async suggest(kind: SuggestionKind, bathId: string | null, payload: Record<string, unknown>) {
+    this.uid();
+    must(await this.sb.from('suggestions').insert({ kind, bath_id: bathId, payload }));
+  }
+
+  async acceptedSuggestions() {
+    const { count } = await this.sb.from('suggestions').select('id', { count: 'exact', head: true }).eq('user_id', this.uid()).eq('status', 'accepted');
+    return count ?? 0;
+  }
+
+  async exportData() {
+    const id = this.uid();
+    const [checkins, bookmarks, friendships, photos, suggestions] = await Promise.all([
+      this.sb.from('checkins').select('*, baths(name, city, country_code)').eq('user_id', id),
+      this.sb.from('bookmarks').select('*').eq('user_id', id),
+      this.sb.from('friendships').select('*'),
+      this.sb.from('photos').select('*').eq('user_id', id),
+      this.sb.from('suggestions').select('*').eq('user_id', id),
+    ]);
+    return {
+      benutzer: this.me, checkins: checkins.data, merkliste: bookmarks.data, freundschaften: friendships.data,
+      fotos: photos.data, vorschlaege: suggestions.data, exportiert: new Date().toISOString(),
+    };
+  }
+}

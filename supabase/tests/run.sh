@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 DB=bahnfrei_test
 P="psql -X -q -v ON_ERROR_STOP=1 -U ${PGUSER:-postgres}"
-MIG=supabase/migrations/20261202000000_bahnfrei_init.sql
+MIG=supabase/schema.sql
 ZELA_MIG=$(ls "${ZELA:-../zela-2027}"/supabase/migrations/*.sql 2>/dev/null || true)
 
 fresh() { $P -d postgres -c "drop database if exists $DB" -c "create database $DB"; $P -d $DB -f supabase/tests/supabase_stub.sql; }

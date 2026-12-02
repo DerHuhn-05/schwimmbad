@@ -1,0 +1,43 @@
+# Lädt Schwimmbäder aus OpenStreetMap (Geofabrik-Auszüge, gefiltert mit osmium) in bahnfrei.baths.
+# Start: Actions → „Bäder importieren“ → Run workflow.
+# Secrets: VITE_SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY. Schreibt nur ins Schema "bahnfrei".
+name: Bäder importieren
+on:
+  workflow_dispatch:
+    inputs:
+      regionen:
+        description: 'Geofabrik-Pfad=Ländercode, durch Leerzeichen getrennt. Zum Testen z. B. nur: europe/germany=DE'
+        default: 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES'
+        required: true
+  schedule:
+    - cron: '41 3 2 * *' # am 2. jedes Monats aktualisieren
+concurrency: import-osm
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      REGIONEN: ${{ inputs.regionen || 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Werkzeuge installieren
+        run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+      - name: Bäder filtern und schreiben
+        run: |
+          for pair in $REGIONEN; do
+            region="${pair%%=*}"; cc="${pair##*=}"
+            echo "::group::$region ($cc)"
+            curl -fsSL --retry 3 -o region.osm.pbf "https://download.geofabrik.de/$region-latest.osm.pbf"
+            osmium tags-filter region.osm.pbf \
+              nwr/leisure=sports_centre,swimming_pool,water_park,bathing_place,swimming_area nwr/amenity=public_bath \
+              -o filtered.osm.pbf --overwrite
+            osmium export filtered.osm.pbf -f geojsonseq --add-unique-id=type_id --geometry-types=point,polygon -o baeder.geojsonseq --overwrite
+            node scripts/import-osm.mjs baeder.geojsonseq "$cc"
+            rm -f region.osm.pbf filtered.osm.pbf baeder.geojsonseq
+            echo "::endgroup::"
+          done

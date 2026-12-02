@@ -211,10 +211,24 @@ details.opt[open] summary .chev-d{transform:rotate(180deg)}
 /* Ergänzungen für die echte App */
 .spinner-wrap{display:flex;justify-content:center;padding:var(--space-12) 0}
 .spinner-wrap .lane{width:120px}
-.demo-flag{position:absolute;top:calc(env(safe-area-inset-top,0px) + 4px);left:50%;transform:translateX(-50%);z-index:4;font:600 11px/14px var(--font-text);letter-spacing:.02em;text-transform:uppercase;background:var(--surface-water);color:var(--pool-ink);padding:2px 8px;border-radius:var(--radius-pill);pointer-events:none}
 .link{background:none;border:0;padding:0;color:var(--pool-ink);font:inherit;font-weight:600;cursor:pointer}
 [hidden]{display:none!important}
 /* MapLibre setzt .maplibregl-map auf position:relative – die Karte soll den ganzen Bereich füllen. */
 .app .map{position:absolute;inset:0}
 /* Inhalte im Sheet nie stauchen; das Sheet scrollt. */
 .sheet-body>*{flex-shrink:0}
+
+/* Seiten über dem Tab (Bad, Suche, Profil …) */
+#root{height:100%}
+.page{position:absolute;inset:0;z-index:20;background:var(--surface);display:flex;flex-direction:column;animation:page-in var(--dur-base) var(--ease-out-soft)}
+@keyframes page-in{from{transform:translateX(24px);opacity:0}}
+.topbar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:52px;padding:calc(env(safe-area-inset-top,0px) + 4px) max(12px,env(safe-area-inset-right,0px)) 4px max(12px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line)}
+.topbar-title{flex:1;min-width:0;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.screen{flex:1;min-height:0;overflow-y:auto}
+.toast.error{background:var(--lane-ink);color:#ffffff}
+.onb-body ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:var(--space-2)}
+/* Inhalt des Sheets scrollt innerhalb des Sheets; Fußzeile bleibt sichtbar */
+.sheet-body{flex:1 1 auto;min-height:0}
+/* Hinweise oben, damit sie nie den Hauptknopf unten verdecken */
+.toast{top:calc(env(safe-area-inset-top,0px) + 12px);bottom:auto;transform:translate(-50%,-20px)}
+.toast.show{transform:translate(-50%,0)}

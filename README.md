@@ -1,106 +1,89 @@
 # Bahnfrei
 
-Schwimmbäder sammeln: Bad betreten, per GPS einchecken, kurz bewerten und so Bäder, Städte, Länder und Badges sammeln – weltweit. Eine Web-App (PWA) fürs iPhone, ohne App Store. „Bahnfrei“ ist ein Arbeitstitel.
+Web-App (PWA) fürs iPhone: Schwimmbäder sammeln per GPS-Check-in, kurz bewerten, Bäder, Städte, Länder und Badges sammeln, Freunde mit privaten Profilen. Ohne App Store – Safari → Teilen → „Zum Home-Bildschirm“.
+Gebaut nach dem „Schwimmbad-Check-in-App – Inhalts- & Funktionskonzept“ und dem Design System „Bahnfrei“. Aufbau wie Tresenschicht.
 
-**Stack:** Vite · MapLibre GL (Kacheln: OpenFreeMap) · Supabase (Postgres + PostGIS, Auth, Storage) · vite-plugin-pwa
+**Stack:** React 18 + TypeScript · Vite · MapLibre GL (Kacheln: OpenFreeMap) · Supabase (Postgres + PostGIS, Auth, Storage)
 
-## Schnellstart
+## Einrichten
+
+Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027**, aber vollständig getrennt (eigenes Schema `bahnfrei`, siehe unten). Reihenfolge:
+
+1. **Schema anlegen:** Supabase → SQL Editor → Inhalt von `supabase/schema.sql` einfügen → Run. Nicht `supabase db push` benutzen – die Migrationshistorie gehört der GitHub-Verbindung von zela-2027.
+2. **Schema freigeben:** Im Dashboard unter *Integrations › Data API › Settings* (je nach Version *Project Settings › Data API*) bei **Exposed schemas** `bahnfrei` hinzufügen. Findest du die Einstellung nicht: `supabase/expose_bahnfrei_schema.sql` im SQL Editor ausführen.
+3. **Anmeldung einstellen:** *Authentication › Sign In / Providers*: E-Mail aktiv. *Authentication › URL Configuration*: `https://derhuhn-05.github.io/schwimmbad/` als Redirect URL ergänzen (vorhandene Einträge stehen lassen, gilt fürs ganze Projekt).
+4. **GitHub-Secrets** (Repo → Settings → Secrets and variables → Actions):
+   - `VITE_SUPABASE_URL` – Project URL
+   - `VITE_SUPABASE_ANON_KEY` – öffentlicher Schlüssel (anon bzw. publishable)
+   - `SUPABASE_SERVICE_ROLE_KEY` – nur für den Bäder-Import; gilt fürs ganze Projekt, nie in die App
+5. **GitHub Pages:** Repo → Settings → Pages → Source: **GitHub Actions**.
+6. **Veröffentlichen:** Actions → „Web-App veröffentlichen“ → Run workflow. Ohne die Secrets bricht der Workflow mit einer klaren Meldung ab.
+7. **Bäder importieren:** Actions → „Bäder importieren“ → Run workflow. Zum Testen nur `europe/germany=DE` eintragen. Danach läuft der Import am 2. jedes Monats von selbst.
+8. **Admin werden** (für Vorschläge und gemeldete Fotos): `update bahnfrei.profile_settings set is_admin = true where user_id = (select id from bahnfrei.profiles where username = 'deinname');`
+
+`.github/workflows/keepalive.yml` ruft die Datenbank täglich auf, damit Supabase Free nicht nach 7 Tagen pausiert.
+
+## Entwickeln
 
 ```bash
 npm install
-npm run dev
+cp .env.example .env   # VITE_SUPABASE_URL und VITE_SUPABASE_ANON_KEY eintragen
+npm run dev            # http://localhost:5173
+npm test               # Regeln, Statistik, Badges, OSM-Zuordnung
+npm run build          # Typprüfung + Build nach dist/
 ```
 
-Ohne Supabase-Zugangsdaten läuft die App im **Demo-Modus**: Beispielbäder und eine Beispiel-Historie, alles nur im Browser. Oben erscheint dann ein „Demo“-Hinweis, und über den Standort-Knopf lassen sich Demo-Standorte wählen.
+Ohne Zugangsdaten zeigt die App „Bahnfrei ist noch nicht eingerichtet“ – es gibt keinen Demo-Modus.
 
-```bash
-npm test        # Unit-Tests: Check-in-Regeln, Statistik, Badges, OSM-Zuordnung
-npm run build   # Produktions-Build nach dist/
-```
-
-## Mit Supabase verbinden
-
-Bahnfrei teilt sich das Supabase-Projekt mit **zela-2027**. Damit sich die beiden Apps nicht gegenseitig beeinflussen, ist alles von Bahnfrei getrennt:
+## Neben zela-2027 im selben Projekt
 
 | Bereich | zela-2027 | Bahnfrei |
 | --- | --- | --- |
-| Tabellen & Funktionen | `public.zela_*` | eigenes Schema `bahnfrei` |
-| Anmeldung | eigene (`zela_users`) | Supabase Auth; der Trigger `bahnfrei_on_auth_user_created` reagiert nur auf Registrierungen mit `app = 'bahnfrei'` |
+| Tabellen & Funktionen | `public.zela_*` | Schema `bahnfrei` |
+| Anmeldung | eigene (`zela_users`) | Supabase Auth; Trigger `bahnfrei_on_auth_user_created` reagiert nur auf Registrierungen mit `app = 'bahnfrei'` |
 | Dateien | – | Bucket `bahnfrei-photos`, Policies `bahnfrei_*` |
 | Edge Functions | `api` | keine |
-| Migrationen | GitHub-Verbindung des zela-Repos | per Hand im SQL-Editor |
+| Migrationen | GitHub-Verbindung | per Hand im SQL Editor |
 
-Einrichten:
+`supabase/tests/run.sh` spielt beide Apps in beiden Reihenfolgen in ein Postgres + PostGIS ein und prüft, dass sich außerhalb von `bahnfrei` nichts ändert; danach alle Check-in- und Zugriffsregeln.
 
-1. Im SQL-Editor `supabase/migrations/20261202000000_bahnfrei_init.sql` ausführen. **Nicht** `supabase db push` benutzen – die Migrationshistorie gehört der GitHub-Verbindung von zela-2027.
-2. Das Schema `bahnfrei` für die API freigeben. Im Dashboard heißt die Einstellung **Exposed schemas** und liegt je nach Version unter *Integrations › Data API › Settings* oder *Project Settings › Data API*; dort `bahnfrei` hinzufügen und die vorhandenen Einträge stehen lassen. Findest du sie nicht, führe stattdessen `supabase/expose_bahnfrei_schema.sql` im SQL-Editor aus. Das Skript hängt `bahnfrei` an die bestehende Liste an (mehrfaches Ausführen ist harmlos). Danach verwaltet das Dashboard die Liste nicht mehr, weitere Schemas trägst du dann ebenfalls per SQL ein.
-3. `.env.example` nach `.env` kopieren und `VITE_SUPABASE_URL` sowie `VITE_SUPABASE_ANON_KEY` eintragen.
-4. Authentication › URL Configuration: die Adresse der App als **Redirect URL** ergänzen (lokal `http://localhost:5173`, live `https://<user>.github.io/schwimmbad/`). Diese Einstellungen gelten fürs ganze Projekt – vorhandene Einträge nicht löschen.
-5. Bäder importieren (siehe unten).
-6. Sich selbst zum Admin machen (für die Prüf-Warteschlange): `update bahnfrei.profile_settings set is_admin = true where user_id = '<deine-id>';`
+## Was umgesetzt ist
 
-Dass zela-2027 unberührt bleibt, prüft `supabase/tests/run.sh`: Es spielt die Migrationen beider Apps in beiden Reihenfolgen ein und vergleicht einen Fingerabdruck aller Objekte außerhalb von `bahnfrei` (Tabellen, Spalten, Policies, Trigger, Funktionen, Rechte, Buckets). Einzige gemeinsame Änderung: Die Erweiterung PostGIS wird im Schema `extensions` aktiviert, falls sie es noch nicht ist.
-
-## Bäder aus OpenStreetMap importieren
-
-```bash
-SUPABASE_URL=https://….supabase.co SUPABASE_SERVICE_ROLE_KEY=… npm run import:osm -- DE AT CH   # schreibt nur in bahnfrei.baths
-npm run import:osm -- DE --dry-run   # nur zählen
-```
-
-Das Skript fragt die Overpass-API pro Land ab, ordnet die Tags den Badtypen zu (Hallenbad, Freibad, Spaßbad, Therme, Naturbad, Hotel-/Mitgliederbad), speichert die **Fläche** des Bades (nötig für den Check-in) und schließt private Pools, namenlose Becken und Planschbecken unter 150 m² aus. Einzelne Becken innerhalb eines Sportbad-Geländes werden nicht doppelt gezählt. Start mit Europa, dann weitere Kontinente; monatlich wiederholen. Den Service-Role-Key nie ins Frontend oder ins Repo – er gilt für das ganze Projekt, also auch für die Daten von zela-2027.
-
-## Veröffentlichen (GitHub Pages)
-
-Der Workflow `.github/workflows/deploy.yml` testet, baut und veröffentlicht bei jedem Push auf `main`.
-
-1. Repo-Einstellungen › Pages › Source: **GitHub Actions**.
-2. Optional unter Settings › Secrets › Actions: `VITE_SUPABASE_URL` und `VITE_SUPABASE_ANON_KEY`. Ohne sie wird die Demo-Version veröffentlicht.
-
-Auf dem iPhone in Safari öffnen › Teilen › **Zum Home-Bildschirm**. Erst dann funktionieren Push-Mitteilungen.
-
-## Wie die Check-in-Regeln umgesetzt sind
-
-Die App prüft vorab (für gute Meldungen), verbindlich prüft die Datenbankfunktion `check_in()`:
-
-| Regel | Wert |
+| Bereich | Umsetzung |
 | --- | --- |
-| Abstand zur Fläche des Bades | höchstens 75 m |
-| GPS-Genauigkeit | höchstens 150 m |
-| Sperre zwischen zwei Check-ins | 5 Minuten |
-| Dasselbe Bad erneut | nach 12 Stunden |
-| Rückgängig | in den ersten 5 Minuten |
-| Bewertung ergänzen | bis 7 Tage danach |
-| Unplausible Sprünge (> 900 km/h) | werden markiert (`suspicious`), nicht blockiert |
-
-Der Standort wird **nie gespeichert** – nur das Bad des Check-ins. Check-ins, Fotos und Sammlungen sehen nur gegenseitige Freunde; Durchschnittsbewertungen eines Bades sind anonym für alle sichtbar. Ein Foto mit der Meldung „Person erkennbar“ oder „Kind im Bild“ wird sofort ausgeblendet. Ausstattung, die mindestens 3 Personen bestätigen, fließt in die Bad-Daten.
-
-Die Regeln sind gegen ein echtes Postgres + PostGIS getestet, zusammen mit den Migrationen von zela-2027:
-
-```bash
-PGHOST=… PGPORT=… ZELA=../zela-2027 supabase/tests/run.sh
-```
+| Konto | Registrierung mit Benutzername (einmalig, ohne Groß/Klein), E-Mail, Passwort, Mindestalter 18, Nutzungsbedingungen; E-Mail-Bestätigung, Passwort zurücksetzen, Konto löschen (inkl. Fotos), Datenexport (JSON) |
+| Einführung | Was die App macht, Foto-Regeln, Mitteilungen; Standort-Erklärung vor der iPhone-Abfrage |
+| Karte | MapLibre mit eigenem Skin in Markenfarben (hell/dunkel), Pins (besucht gefüllt), Sammel-Marker, Fläche des Bades, Filter nach Badtyp, „noch nicht besucht“, Merkliste, Liste, Suche |
+| Check-in | Beim Öffnen „Bist du gerade hier?“, Auswahl bei mehreren Bädern, 75 m um die **Fläche** des Bades, Genauigkeit ≤ 150 m, 5-Minuten-Sperre (Countdown), 12-Stunden-Regel, Rückgängig in 5 Minuten, „Nein“ gilt 30 Min. oder bis 150 m entfernt – alles **serverseitig** in `check_in()` |
+| Bewertung | 4 Pflichtangaben (füllen die Leine), 7 optionale Sterne, Aktivitäten, Strecke/Dauer, Ausstattung (ab 3 gleichen Angaben übernommen), Notiz, bis 3 Fotos; ergänzbar bis 7 Tage |
+| Sammlung | Bäder, Städte, Länder, Kontinente, Check-ins, km, Stammbad, Badtypen, Schwimm-Statistik, Liste, Zeitleiste, Länder-Weltkarte, Jahresrückblick im Dezember |
+| Badges | 15 Badges mit Bronze/Silber/Gold, u. a. Pionier (erste Person im Bad, vom Server bestimmt) und Kartograf |
+| Freunde | Anfrage/Annahme, nur gegenseitig, Feed mit 🌊 🥶 👏, Rangliste nur unter Freunden |
+| Fotos | Privater Bucket, nur Freunde, auf 1.600 px / ~300 KB verkleinert, EXIF/GPS entfernt, Pflicht-Häkchen „keine Personen“, Melden („Person erkennbar“/„Kind“ blendet sofort aus) |
+| Daten | OSM-Import (Geofabrik + osmium), Bad vorschlagen mit „Meintest du …?“, Änderung vorschlagen, saisonal/dauerhaft geschlossen melden |
+| Datenschutz | Standort nur bei geöffneter App, nie gespeichert, nie für andere sichtbar; Fake-GPS-Sprünge (> 900 km/h) werden markiert |
 
 ## Aufbau
 
 ```
-src/
-  main.js            Start, Tabs, Navigation
-  store.js           App-Zustand
-  data/              Datenschicht: demo.js (Browser) und supabase.js – gleiche Schnittstelle
-  lib/               Regeln, Statistik & Badges, Geometrie, Icons, Konstanten
-  views/             Karte, Sammlung, Bad-Seite, Freunde, Badges, Profil, Check-in, Onboarding
-  styles/            Design-Tokens (Bahnfrei-Branding) und Komponenten
-supabase/migrations  Datenbankschema, Regeln, Zugriffsrechte
-scripts/import-osm.mjs
+src/api/            Schnittstelle (types.ts) und Supabase (supabase.ts)
+src/state/app.tsx   App-Zustand: Konto, Tabs, Seiten, Standort, Check-ins
+src/screens/        Bildschirme (Karte, Check-in, Sammlung, Bad, Freunde, Badges, Profil, Anmeldung)
+src/components/     Bausteine (Sheet, Seite, Sterne, Chips, Leine, Icons, Medaille)
+src/map/            Kartenskin und Kartenkomponente
+src/lib/            Regeln, Statistik & Badges, Formatierung, Bild, Rechtstexte
+src/styles/         Design-Tokens (Bahnfrei) und Komponenten-CSS
+public/             Manifest, Service Worker, Icons, Ländergrenzen (Natural Earth)
+supabase/           schema.sql, Schema-Freigabe, SQL-Tests
+scripts/            OSM-Import
 ```
 
 ## Offen
 
-- Entscheidungen aus dem Konzept: Mindestalter 16 oder 18 (`MIN_AGE` in `src/lib/constants.js`, aktuell 18), Badeseen und Strände, Hotelbäder sammelbar oder nur sichtbar, Durchschnittswerte für alle oder nur Freunde.
-- Push-Mitteilungen (Web Push mit VAPID über eine Supabase Edge Function) und die E-Mail nach 6 Tagen sind in den Einstellungen vorbereitet, aber noch nicht verschickt.
-- Admin-Oberfläche für die Prüf-Warteschlange (Vorschläge, gemeldete Fotos) – bis dahin über das Supabase-Dashboard.
-- Badges „Badegruppe“ und „Saisonstarter“ brauchen noch eine Server-Auswertung.
-- Impressum, Datenschutzerklärung und Nutzungsbedingungen sind Entwürfe und müssen rechtlich geprüft werden.
+- Entscheidungen aus dem Konzept: Mindestalter 16 oder 18 (`MIN_AGE` in `src/lib/rules.ts`), Badeseen und Strände, Hotelbäder sammelbar oder nur sichtbar, Durchschnittswerte für alle oder nur Freunde.
+- Push-Mitteilungen (Web Push über eine Supabase Edge Function; Name nicht `api`) und die E-Mail nach 6 Tagen – die Einstellungen sind vorbereitet.
+- Admin-Oberfläche für Vorschläge und gemeldete Fotos (bis dahin im Supabase-Dashboard).
+- Badges „Badegruppe“ und „Saisonstarter“.
+- Impressum, Datenschutzerklärung und Nutzungsbedingungen sind Entwürfe (`src/lib/legal.ts`) und müssen rechtlich geprüft werden.
 
 Kartendaten © OpenStreetMap-Mitwirkende (ODbL) · Kacheln: OpenFreeMap · Ländergrenzen: Natural Earth

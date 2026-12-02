@@ -3,27 +3,41 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Bahnfrei</title>
-    <meta name="description" content="Schwimmbäder sammeln: einchecken, kurz bewerten, Bäder, Städte, Länder und Badges sammeln." />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#07111f" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Bahnfrei" />
-    <link rel="icon" href="icons/bahnfrei-mark.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <meta name="description" content="Schwimmbäder sammeln: einchecken, kurz bewerten, Bäder, Städte, Länder und Badges sammeln." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/bahnfrei-mark.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" />
+    <title>Bahnfrei</title>
+    <script>
+      // Link aus der Mail „Passwort zurücksetzen“: merken, bevor die Anmeldung die Adresse aufräumt
+      window.__bahnfreiRecovery = /type=recovery/.test(location.hash + location.search);
+    </script>
+    <!-- Ladebildschirm: steht sofort, bevor CSS und JavaScript geladen sind; React ersetzt ihn -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #ffffff; }
+      @media (prefers-color-scheme: dark) { html, body { background: #07111f; } }
+      .splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+      .splash svg { animation: splash-in 400ms ease-out both; }
+      @keyframes splash-in { from { opacity: 0; transform: scale(0.92); } }
+      @media (prefers-reduced-motion: reduce) { .splash svg { animation: none; } }
+    </style>
   </head>
   <body>
-    <div class="app" id="app">
-      <main id="main"></main>
-      <nav class="tabbar" id="tabbar" aria-label="Hauptnavigation"></nav>
-      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div id="root">
+      <div class="splash" role="img" aria-label="Bahnfrei wird geladen">
+        <svg viewBox="0 0 64 64" width="96" height="96" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0A6EBD"/><g fill="#FFFFFF"><rect x="7.5" y="17.5" width="10" height="5" rx="2.5"/><rect x="20.5" y="17.5" width="10" height="5" rx="2.5"/><rect x="33.5" y="17.5" width="10" height="5" rx="2.5"/><rect x="46.5" y="17.5" width="10" height="5" rx="2.5"/><rect x="7.5" y="29.5" width="10" height="5" rx="2.5"/><rect x="33.5" y="29.5" width="10" height="5" rx="2.5"/><rect x="7.5" y="41.5" width="10" height="5" rx="2.5"/><rect x="20.5" y="41.5" width="10" height="5" rx="2.5"/><rect x="33.5" y="41.5" width="10" height="5" rx="2.5"/><rect x="46.5" y="41.5" width="10" height="5" rx="2.5"/></g><g fill="#D7202C"><rect x="20.5" y="29.5" width="10" height="5" rx="2.5"/><rect x="46.5" y="29.5" width="10" height="5" rx="2.5"/></g></svg>
+      </div>
     </div>
-    <noscript>Bahnfrei braucht JavaScript.</noscript>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
