@@ -26,6 +26,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Prüfen, ob Supabase verbunden ist
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "::warning title=Demo-Version::Die Secrets VITE_SUPABASE_URL und/oder VITE_SUPABASE_ANON_KEY fehlen. Veröffentlicht wird die Demo-Version ohne echte Konten."
+          fi
       - name: Build
         run: npm run build
         env:

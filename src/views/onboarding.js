@@ -39,12 +39,12 @@ export function onboarding(app, onDone, step = 0) {
   const el = document.createElement("div");
   el.className = "onb";
   const total = STEPS.length + 1;
-  const dots = `<div class="dots" aria-label="Schritt ${step + 1} von ${total}">${Array.from({ length: total }, (_, i) => `<i class="${i <= step ? "on" : ""}"></i>`).join("")}</div>`;
+  const dots = `<div class="row" style="justify-content:space-between"><div class="dots" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<i class="${i <= step ? "on" : ""}"></i>`).join("")}</div><span class="foot tabnum">Schritt ${step + 1} von ${total}</span></div>`;
   if (step < STEPS.length) {
     const st = STEPS[step];
     el.innerHTML = `<div class="onb-art" style="min-height:220px">${st.art}</div><div class="onb-body">${dots}<h1 class="title-1">${st.h}</h1>${st.t}
     <div class="col" style="margin-top:auto;gap:var(--space-2)"><button class="btn btn-secondary btn-block pr" id="o-next">${st.cta || "Weiter"}</button>
-    ${step > 0 ? `<button class="btn btn-plain btn-block pr" id="o-back">Zurück</button>` : `<button class="btn btn-plain btn-block pr" id="o-login">Ich habe schon ein Konto</button>`}</div></div>`;
+    ${step > 0 ? `<button class="btn btn-plain btn-block pr" id="o-back">Zurück</button>` : isDemo ? "" : `<button class="btn btn-plain btn-block pr" id="o-login">Ich habe schon ein Konto</button>`}</div></div>`;
     app.append(el);
     $("#o-next", el).onclick = async () => {
       if (st.action) await st.action();
@@ -72,6 +72,7 @@ export function authScreen(app, onDone, mode = "signup", dots = "") {
   const signup = mode === "signup";
   el.innerHTML = `<div class="onb-art" style="min-height:160px">${mark(72)}</div><div class="onb-body">${dots}
   <h1 class="title-1">${signup ? "Konto anlegen" : "Anmelden"}</h1>
+  ${isDemo ? `<div class="banner">${ic("alert")}<span class="grow"><b>Demo-Version.</b> Diese Seite ist nicht mit einer Datenbank verbunden. Es gibt keine echten Konten, keine Anmeldung und keine Registrierung mit E-Mail. Alles bleibt nur in diesem Browser.</span></div>` : ""}
   <form id="auth" class="col" novalidate>
    ${signup ? `<div class="field"><label class="label" for="r-u">Benutzername</label><input class="input" id="r-u" autocomplete="username" autocapitalize="off" maxlength="24" placeholder="z. B. bahnenzieher"></div>` : ""}
    ${isDemo && signup ? "" : `<div class="field"><label class="label" for="r-m">E-Mail</label><input class="input" id="r-m" type="email" autocomplete="email" placeholder="du@beispiel.de"></div>
@@ -81,13 +82,12 @@ export function authScreen(app, onDone, mode = "signup", dots = "") {
    <p class="err" id="r-e" role="alert" hidden>${ic("alert", "sm")}<span></span></p>
    <button class="btn btn-secondary btn-block pr" id="r-go">${signup ? "Konto anlegen" : "Anmelden"}</button>
   </form>
-  ${isDemo ? `<p class="foot" style="margin:0">Demo-Modus: Es wird kein echtes Konto angelegt. Alles bleibt in diesem Browser.</p>` : ""}
   <div class="col" style="gap:0;margin-top:auto">
-   ${signup ? `<button class="btn btn-plain btn-block pr" id="sw">Ich habe schon ein Konto</button>` : `<button class="btn btn-plain btn-block pr" id="sw">Neues Konto anlegen</button>${isDemo ? "" : `<button class="btn btn-plain btn-block pr" id="fp">Passwort vergessen</button>`}`}
+   ${signup ? (isDemo ? "" : `<button class="btn btn-plain btn-block pr" id="sw">Ich habe schon ein Konto</button>`) : `<button class="btn btn-plain btn-block pr" id="sw">Neues Konto anlegen</button>${isDemo ? "" : `<button class="btn btn-plain btn-block pr" id="fp">Passwort vergessen</button>`}`}
   </div></div>`;
   app.append(el);
   el.querySelectorAll("[data-legal]").forEach((b) => (b.onclick = (e) => (e.preventDefault(), openLegal(b.dataset.legal))));
-  $("#sw", el).onclick = () => authScreen(app, onDone, signup ? "login" : "signup");
+  $("#sw", el) && ($("#sw", el).onclick = () => authScreen(app, onDone, signup ? "login" : "signup"));
   $("#fp", el) && ($("#fp", el).onclick = () => forgot(el));
   const err = (m) => {
     const e = $("#r-e", el);
