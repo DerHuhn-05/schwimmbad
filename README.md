@@ -33,7 +33,7 @@ Bahnfrei teilt sich das Supabase-Projekt mit **zela-2027**. Damit sich die beide
 Einrichten:
 
 1. Im SQL-Editor `supabase/migrations/20261202000000_bahnfrei_init.sql` ausführen. **Nicht** `supabase db push` benutzen – die Migrationshistorie gehört der GitHub-Verbindung von zela-2027.
-2. Project Settings › API › **Exposed schemas**: `bahnfrei` hinzufügen (die vorhandenen Einträge stehen lassen).
+2. Das Schema `bahnfrei` für die API freigeben. Im Dashboard heißt die Einstellung **Exposed schemas** und liegt je nach Version unter *Integrations › Data API › Settings* oder *Project Settings › Data API*; dort `bahnfrei` hinzufügen und die vorhandenen Einträge stehen lassen. Findest du sie nicht, führe stattdessen `supabase/expose_bahnfrei_schema.sql` im SQL-Editor aus. Das Skript hängt `bahnfrei` an die bestehende Liste an (mehrfaches Ausführen ist harmlos). Danach verwaltet das Dashboard die Liste nicht mehr, weitere Schemas trägst du dann ebenfalls per SQL ein.
 3. `.env.example` nach `.env` kopieren und `VITE_SUPABASE_URL` sowie `VITE_SUPABASE_ANON_KEY` eintragen.
 4. Authentication › URL Configuration: die Adresse der App als **Redirect URL** ergänzen (lokal `http://localhost:5173`, live `https://<user>.github.io/schwimmbad/`). Diese Einstellungen gelten fürs ganze Projekt – vorhandene Einträge nicht löschen.
 5. Bäder importieren (siehe unten).
