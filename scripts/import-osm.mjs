@@ -30,20 +30,31 @@ export const CONTINENT = (() => {
   return out;
 })();
 
-/** Ordnet OSM-Tags einem Badtyp zu; null = nicht importieren. */
+/**
+ * Offizielles Strand- oder Seebad statt freier Badestelle: ein bewirtschafteter Strand (beach_resort)
+ * oder eine Badestelle mit Betreiber, Öffnungszeiten, Eintritt, Badeaufsicht oder Website.
+ */
+export function isOfficialBathingPlace(t) {
+  if (t.leisure === 'beach_resort') return true;
+  return !!(t.operator || t.opening_hours || t.fee === 'yes' || t.supervised === 'yes' || t.lifeguard === 'yes' || t.website || t['contact:website'] || t.url);
+}
+
+/**
+ * Ordnet OSM-Tags einem Badtyp zu; null = nicht importieren.
+ * Nicht dabei: private Becken, Hotelbäder (nur für Gäste) und freie Badestellen an Meer, See oder Fluss.
+ * Vereinsbäder (nur für Mitglieder) sind normale Bäder mit Hinweis.
+ */
 export function classify(t) {
   const access = t.access || '';
-  if (access === 'private' || access === 'no') return null;
+  if (access === 'private' || access === 'no' || access === 'customers' || t.tourism === 'hotel') return null;
   if (t.leisure === 'water_park') return 'spass';
   if (t.amenity === 'public_bath') return 'therme';
-  if (t.leisure === 'bathing_place' || t.leisure === 'swimming_area') return 'natur';
-  const members = access === 'customers' || access === 'members';
-  if (t.leisure === 'sports_centre' && /(^|;)swimming(;|$)/.test(t.sport || '')) return members ? 'hotel' : t.indoor === 'no' ? 'frei' : 'hallen';
+  if (t.leisure === 'beach_resort' || t.leisure === 'bathing_place' || t.leisure === 'swimming_area') return isOfficialBathingPlace(t) ? 'natur' : null;
+  if (t.leisure === 'sports_centre' && /(^|;)swimming(;|$)/.test(t.sport || '')) return t.indoor === 'no' ? 'frei' : 'hallen';
   if (t.leisure === 'swimming_pool') {
     if (!t.name) return null; // namenlose Becken auf Grundstücken ausschließen
-    if (members) return 'hotel';
     if (t.indoor === 'yes' || t.location === 'indoor') return 'hallen';
-    return access === 'yes' || access === 'public' || access === 'permissive' ? 'frei' : null;
+    return access === 'yes' || access === 'public' || access === 'permissive' || access === 'members' ? 'frei' : null;
   }
   return null;
 }
@@ -112,7 +123,7 @@ export function toBath(feature, cc) {
       geom,
       features: features(t),
       seasonal: type === 'frei' || /(Apr|May|Jun|Jul|Aug|Sep|Mai|seasonal)/i.test(t.opening_hours || '') || t.seasonal === 'yes',
-      access: type === 'hotel' ? (t.access === 'members' ? 'Nur für Mitglieder' : 'Nur für Gäste') : null,
+      access: t.access === 'members' ? 'Nur für Vereinsmitglieder' : null,
       osm_tags: t,
     },
     rings: outers,

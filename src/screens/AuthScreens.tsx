@@ -1,7 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { api, type User } from '../api';
 import { Icon, Mark, type IconName } from '../components/Icon';
-import { MIN_AGE } from '../lib/rules';
 import { LegalPage } from './ProfileScreens';
 
 type Mode = 'intro' | 'signup' | 'login' | 'forgot' | 'mail-sent' | 'reset-sent';
@@ -45,7 +44,6 @@ export function AuthFlow({ onDone }: { onDone: (u: User, isNew: boolean) => void
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [age, setAge] = useState(false);
   const [tos, setTos] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,7 +90,6 @@ export function AuthFlow({ onDone }: { onDone: (u: User, isNew: boolean) => void
       return go('reset-sent');
     }
     if (password.length < 8) return setError('Das Passwort braucht mindestens 8 Zeichen.');
-    if (mode === 'signup' && !age) return setError(`Bitte bestätige, dass du mindestens ${MIN_AGE} Jahre alt bist.`);
     if (mode === 'signup' && !tos) return setError('Bitte stimme den Nutzungsbedingungen zu.');
     setBusy(true);
     try {
@@ -155,7 +152,6 @@ export function AuthFlow({ onDone }: { onDone: (u: User, isNew: boolean) => void
           )}
           {mode === 'signup' && (
             <>
-              <label className="check"><input type="checkbox" checked={age} onChange={(e) => setAge(e.target.checked)} /><span>Ich bin mindestens {MIN_AGE} Jahre alt.</span></label>
               <label className="check">
                 <input type="checkbox" checked={tos} onChange={(e) => setTos(e.target.checked)} />
                 <span>

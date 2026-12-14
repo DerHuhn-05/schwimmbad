@@ -89,13 +89,6 @@ export function ProfilePage() {
         </div>
         <p className="foot" style={{ margin: 0 }}>Push klappt auf dem iPhone nur, wenn Bahnfrei zum Home-Bildschirm hinzugefügt ist. Hinweise, nur weil du in der Nähe eines Bades bist, gibt es bewusst nicht.</p>
 
-        <span className="cap">Karte</span>
-        <div className="list">
-          <label className="li">
-            <span className="grow"><span className="t" style={{ display: 'block' }}>Hotel- und Mitgliederbäder zeigen</span><span className="foot">Standardmäßig ausgeblendet</span></span>
-            <input type="checkbox" className="toggle" checked={app.showHotel} onChange={(e) => app.setShowHotel(e.target.checked)} />
-          </label>
-        </div>
 
         <span className="cap">Konto</span>
         <div className="list">

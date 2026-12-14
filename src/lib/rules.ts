@@ -12,7 +12,6 @@ export const DECLINE_MINUTES = 30; // „Nein“ gilt so lange …
 export const LEAVE_DISTANCE_M = 150; // … oder bis man so weit weg ist
 export const MAX_PHOTOS = 3;
 export const NOTE_MAX = 500;
-export const MIN_AGE = 18; // offene Entscheidung im Konzept (16 oder 18)
 export const PHOTO_MAX_SIDE = 1600;
 export const PHOTO_TARGET_BYTES = 300_000;
 

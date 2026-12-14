@@ -6,7 +6,7 @@ import { countryName, fmtDate, fmtTime, nf } from '../lib/format';
 import { distanceM } from '../lib/geo';
 import { useApp } from '../state/app';
 
-/** Bad-Seite: anonyme Durchschnittswerte, Ausstattung, Freunde, eigene Besuche, Daten verbessern. */
+/** Bad-Seite: Durchschnittswerte von dir und deinen Freunden, Ausstattung, Freunde, eigene Besuche, Daten verbessern. */
 export function BathPage({ id }: { id: string }) {
   const app = useApp();
   const [b, setB] = useState<BathDetail | null | undefined>(undefined);
@@ -58,7 +58,7 @@ export function BathPage({ id }: { id: string }) {
       <PoolArt bath={b} />
 
       <div className="section">
-        <div className="section-h"><span className="cap">Bewertungen</span>{st.n > 0 && <span className="foot">{nf(st.n)} Check-ins, anonym</span>}</div>
+        <div className="section-h"><span className="cap">Bewertungen</span>{st.n > 0 && <span className="foot">aus {nf(st.n)} Check-ins von dir und deinen Freunden</span>}</div>
         {st.n > 0 ? (
           <div className="card col">
             <div className="row" style={{ gap: 'var(--space-3)' }}>
@@ -82,7 +82,7 @@ export function BathPage({ id }: { id: string }) {
             </div>
           </div>
         ) : (
-          <p className="sub" style={{ margin: 0 }}>Noch keine Bewertungen. Sei die erste Person, die hier eincheckt – dafür gibt es das Pionier-Badge.</p>
+          <p className="sub" style={{ margin: 0 }}>Noch keine Bewertungen von dir oder deinen Freunden. Wer zuerst eincheckt, bekommt vielleicht das Pionier-Badge.</p>
         )}
       </div>
 

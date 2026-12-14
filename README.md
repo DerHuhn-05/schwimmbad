@@ -51,7 +51,7 @@ Ohne Zugangsdaten zeigt die App „Bahnfrei ist noch nicht eingerichtet“ – e
 
 | Bereich | Umsetzung |
 | --- | --- |
-| Konto | Registrierung mit Benutzername (einmalig, ohne Groß/Klein), E-Mail, Passwort, Mindestalter 18, Nutzungsbedingungen; E-Mail-Bestätigung, Passwort zurücksetzen, Konto löschen (inkl. Fotos), Datenexport (JSON) |
+| Konto | Registrierung mit Benutzername (einmalig, ohne Groß/Klein), E-Mail, Passwort, Nutzungsbedingungen (kein Mindestalter); E-Mail-Bestätigung, Passwort zurücksetzen, Konto löschen (inkl. Fotos), Datenexport (JSON) |
 | Einführung | Was die App macht, Foto-Regeln, Mitteilungen; Standort-Erklärung vor der iPhone-Abfrage |
 | Karte | MapLibre mit eigenem Skin in Markenfarben (hell/dunkel), Pins (besucht gefüllt), Sammel-Marker, Fläche des Bades, Filter nach Badtyp, „noch nicht besucht“, Merkliste, Liste, Suche |
 | Check-in | Beim Öffnen „Bist du gerade hier?“, Auswahl bei mehreren Bädern, 75 m um die **Fläche** des Bades, Genauigkeit ≤ 150 m, 5-Minuten-Sperre (Countdown), 12-Stunden-Regel, Rückgängig in 5 Minuten, „Nein“ gilt 30 Min. oder bis 150 m entfernt – alles **serverseitig** in `check_in()` |
@@ -60,7 +60,7 @@ Ohne Zugangsdaten zeigt die App „Bahnfrei ist noch nicht eingerichtet“ – e
 | Badges | 15 Badges mit Bronze/Silber/Gold, u. a. Pionier (erste Person im Bad, vom Server bestimmt) und Kartograf |
 | Freunde | Anfrage/Annahme, nur gegenseitig, Feed mit 🌊 🥶 👏, Rangliste nur unter Freunden |
 | Fotos | Privater Bucket, nur Freunde, auf 1.600 px / ~300 KB verkleinert, EXIF/GPS entfernt, Pflicht-Häkchen „keine Personen“, Melden („Person erkennbar“/„Kind“ blendet sofort aus) |
-| Daten | OSM-Import (Geofabrik + osmium), Bad vorschlagen mit „Meintest du …?“, Änderung vorschlagen, saisonal/dauerhaft geschlossen melden |
+| Daten | OSM-Import (Geofabrik + osmium): Hallen-, Frei-, Spaßbäder, Thermen, Vereinsbäder (mit Hinweis) und nur offizielle Strand- und Seebäder; keine Hotelbäder, keine freien Badestellen; Bad vorschlagen mit „Meintest du …?“, Änderung vorschlagen, saisonal/dauerhaft geschlossen melden |
 | Datenschutz | Standort nur bei geöffneter App, nie gespeichert, nie für andere sichtbar; Fake-GPS-Sprünge (> 900 km/h) werden markiert |
 
 ## Aufbau
@@ -78,12 +78,23 @@ supabase/           schema.sql, Schema-Freigabe, SQL-Tests
 scripts/            OSM-Import
 ```
 
-## Offen
+## Entscheidungen
 
-- Entscheidungen aus dem Konzept: Mindestalter 16 oder 18 (`MIN_AGE` in `src/lib/rules.ts`), Badeseen und Strände, Hotelbäder sammelbar oder nur sichtbar, Durchschnittswerte für alle oder nur Freunde.
-- Push-Mitteilungen (Web Push über eine Supabase Edge Function; Name nicht `api`) und die E-Mail nach 6 Tagen – die Einstellungen sind vorbereitet.
-- Admin-Oberfläche für Vorschläge und gemeldete Fotos (bis dahin im Supabase-Dashboard).
-- Badges „Badegruppe“ und „Saisonstarter“.
-- Impressum, Datenschutzerklärung und Nutzungsbedingungen sind Entwürfe (`src/lib/legal.ts`) und müssen rechtlich geprüft werden.
+| Frage aus dem Konzept | Entscheidung |
+| --- | --- |
+| Mindestalter | keins |
+| Badeseen und Strände | nur offizielle Strand- und Seebäder (Betreiber, Öffnungszeiten, Eintritt, Aufsicht oder Website in OSM) |
+| Hotel- und Mitgliederbäder | Hotelbäder gar nicht; Vereinsbäder normal sammelbar, mit Hinweis „Nur für Vereinsmitglieder“ |
+| Durchschnittsbewertungen | nur aus den eigenen Bewertungen und denen von Freunden |
+| Startregion Import | Deutschland, die 9 Nachbarländer, Italien und Spanien |
+
+## Als Nächstes
+
+1. Push-Mitteilungen (Web Push über eine Supabase Edge Function; Name nicht `api`, den nutzt zela-2027) und die E-Mail nach 6 Tagen
+2. Admin-Bereich für Vorschläge und gemeldete Fotos
+3. Badges „Badegruppe“ und „Saisonstarter/-finisher“
+4. Profil teilen per Link
+
+Außerdem: Ohne Mindestalter können Kinder unter 16 die App nutzen. Für Standort und Mitteilungen braucht es dann laut DSGVO (Art. 8) die Zustimmung der Eltern; das ist noch nicht umgesetzt. Impressum, Datenschutzerklärung und Nutzungsbedingungen sind Entwürfe (`src/lib/legal.ts`) und müssen rechtlich geprüft werden.
 
 Kartendaten © OpenStreetMap-Mitwirkende (ODbL) · Kacheln: OpenFreeMap · Ländergrenzen: Natural Earth

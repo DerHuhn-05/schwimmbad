@@ -28,7 +28,14 @@ export const LEGAL: Record<'impressum' | 'datenschutz' | 'agb', LegalDoc> = {
           'Technische Daten: IP-Adresse in Server-Logs, kurze Frist',
         ],
       },
-      { heading: 'Zweck und Rechtsgrundlage', items: ['Nutzung der App (Vertrag, Art. 6 Abs. 1 lit. b DSGVO)', 'Standortfreigabe und Mitteilungen: Einwilligung, jederzeit widerrufbar'] },
+      {
+        heading: 'Zweck und Rechtsgrundlage',
+        items: [
+          'Nutzung der App (Vertrag, Art. 6 Abs. 1 lit. b DSGVO)',
+          'Standortfreigabe und Mitteilungen: Einwilligung, jederzeit widerrufbar',
+          'Unter 16 Jahren: Einwilligungen nur mit Zustimmung der Eltern (Art. 8 DSGVO) – Umsetzung folgt',
+        ],
+      },
       { heading: 'Fotos', items: ['Privat, nur für Freunde. Keine erkennbaren Personen. Löschen entfernt die Datei.'] },
       {
         heading: 'Dienstleister',
@@ -52,7 +59,7 @@ export const LEGAL: Record<'impressum' | 'datenschutz' | 'agb', LegalDoc> = {
     sections: [
       {
         items: [
-          'Mindestalter beachten, ein Konto pro Person.',
+          'Ein Konto pro Person.',
           'Keine erkennbaren Personen auf Fotos. Badeordnung beachten. Nie in Umkleiden oder Duschen fotografieren.',
           'Ehrlich bewerten, keine Beleidigungen, keine Werbung.',
           'Kein Standort-Spoofing. Bei Missbrauch können Check-ins und Badges entfernt werden.',

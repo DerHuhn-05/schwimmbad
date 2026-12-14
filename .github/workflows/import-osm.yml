@@ -34,7 +34,7 @@ jobs:
             echo "::group::$region ($cc)"
             curl -fsSL --retry 3 -o region.osm.pbf "https://download.geofabrik.de/$region-latest.osm.pbf"
             osmium tags-filter region.osm.pbf \
-              nwr/leisure=sports_centre,swimming_pool,water_park,bathing_place,swimming_area nwr/amenity=public_bath \
+              nwr/leisure=sports_centre,swimming_pool,water_park,beach_resort,bathing_place,swimming_area nwr/amenity=public_bath \
               -o filtered.osm.pbf --overwrite
             osmium export filtered.osm.pbf -f geojsonseq --add-unique-id=type_id --geometry-types=point,polygon -o baeder.geojsonseq --overwrite
             node scripts/import-osm.mjs baeder.geojsonseq "$cc"

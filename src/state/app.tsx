@@ -71,8 +71,6 @@ interface AppCtx {
   declined: Record<string, Decline>;
   decline: (bathIds: string[]) => void;
   clearDecline: (bathId: string) => void;
-  showHotel: boolean;
-  setShowHotel: (v: boolean) => void;
   /** Zähler: Daten haben sich geändert, Listen neu laden. */
   version: number;
   bump: () => void;
@@ -84,7 +82,6 @@ export const useApp = () => useContext(Ctx)!;
 /** Gesetzt, sobald die App einmal nach dem Standort gefragt hat (Onboarding erledigt). */
 export const LOCATION_ASKED = 'bahnfrei-location-asked';
 const DECLINED = 'bahnfrei-declined';
-const SHOW_HOTEL = 'bahnfrei-show-hotel';
 
 export function AppProvider({ children, initialUser }: { children: ReactNode; initialUser: User | null }) {
   const [user, setUser] = useState<User | null>(initialUser);
@@ -99,7 +96,6 @@ export function AppProvider({ children, initialUser }: { children: ReactNode; in
   const [baths, setBaths] = useState<Map<string, Bath>>(new Map());
   const [flow, setFlow] = useState<Flow | null>(null);
   const [declined, setDeclined] = useState<Record<string, Decline>>(() => load(DECLINED, {}));
-  const [showHotel, setShowHotelState] = useState(() => load(SHOW_HOTEL, false));
   const watchId = useRef<number | null>(null);
 
   const notify = useCallback((text: string, kind: Toast['kind'] = 'info') => setToast({ text, kind, id: Date.now() }), []);
@@ -134,10 +130,6 @@ export function AppProvider({ children, initialUser }: { children: ReactNode; in
       save(DECLINED, rest);
       return rest;
     });
-  }, []);
-  const setShowHotel = useCallback((v: boolean) => {
-    save(SHOW_HOTEL, v);
-    setShowHotelState(v);
   }, []);
 
   // Eigene Check-ins, Merkliste und angenommene Vorschläge laden
@@ -195,9 +187,9 @@ export function AppProvider({ children, initialUser }: { children: ReactNode; in
   const value: AppCtx = useMemo(() => ({
     user, setUser, tab, setTab, stack, push, pop, toast, notify, clearToast, location, requestLocation: startWatch,
     checkins, setCheckins, bookmarks, setBookmarks, baths, remember, stats: st, lockedUntil, flow, setFlow,
-    declined, decline, clearDecline, showHotel, setShowHotel, version, bump,
+    declined, decline, clearDecline, version, bump,
   }), [user, tab, setTab, stack, push, pop, toast, notify, clearToast, location, startWatch, checkins, setCheckins, bookmarks,
-    baths, remember, st, lockedUntil, flow, declined, decline, clearDecline, showHotel, setShowHotel, version, bump]);
+    baths, remember, st, lockedUntil, flow, declined, decline, clearDecline, version, bump]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

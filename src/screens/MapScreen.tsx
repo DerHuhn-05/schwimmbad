@@ -69,11 +69,10 @@ export function MapScreen() {
       if (b) all.set(id, b);
     }
     return [...all.values()].filter((b) =>
-      (b.type !== 'hotel' || app.showHotel) &&
       (!filters.types.length || filters.types.includes(b.type)) &&
       (!filters.unvisited || !visited.has(b.id)) &&
       (!filters.saved || app.bookmarks.includes(b.id)));
-  }, [loaded, visited, app.bookmarks, app.baths, app.showHotel, filters]);
+  }, [loaded, visited, app.bookmarks, app.baths, filters]);
 
   const setF = (f: Filters) => {
     setFilters(f);

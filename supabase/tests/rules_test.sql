@@ -4,7 +4,7 @@ set search_path = bahnfrei, extensions;
 grant select, insert, delete on storage.objects to authenticated;
 
 insert into auth.users (id, email, raw_user_meta_data) values
- ('00000000-0000-0000-0000-00000000000a', 'a@x', '{"app":"bahnfrei","username":"anna","age_confirmed":true,"tos_accepted":true}'),
+ ('00000000-0000-0000-0000-00000000000a', 'a@x', '{"app":"bahnfrei","username":"anna","tos_accepted":true}'),
  ('00000000-0000-0000-0000-00000000000b', 'b@x', '{"app":"bahnfrei","username":"ben"}'),
  ('00000000-0000-0000-0000-00000000000c', 'c@x', '{"app":"bahnfrei","username":"cem"}'),
  -- Registrierung einer anderen App im selben Projekt: darf nichts anlegen und nicht scheitern
@@ -16,7 +16,7 @@ insert into baths (id, name, type, city, country_code, continent, geom) values
  ('way/2', 'Stadionbad', 'frei', 'Köln', 'DE', 'Europa', ST_Buffer(ST_SetSRID(ST_MakePoint(6.8740, 50.9353), 4326)::geography, 150)::geometry),
  ('node/3', 'Bondi Icebergs', 'frei', 'Sydney', 'AU', 'Ozeanien', ST_SetSRID(ST_MakePoint(151.274, -33.895), 4326));
 
-select (select count(*) from profiles) = 3 as profiles_created, (select age_confirmed_at is not null from profile_settings where user_id = '00000000-0000-0000-0000-00000000000a') as age_saved;
+select (select count(*) from profiles) = 3 as profiles_created, (select tos_accepted_at is not null from profile_settings where user_id = '00000000-0000-0000-0000-00000000000a') as tos_saved;
 
 -- Als Anna (authenticated)
 set role authenticated;
@@ -85,8 +85,13 @@ select count(*) = 0 as reported_file_hidden from storage.objects;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select count(*) = 0 as cem_sees_nothing from checkins;
 
--- Durchschnittswerte sind anonym für alle sichtbar
-select (bath_stats('way/1') ->> 'n')::int = 1 as stats_ok, bath_stats('way/1') -> 'opt' ? 'Gastronomie / Kiosk' as stats_opt;
+-- Durchschnittswerte nur aus eigenen Bewertungen und denen von Freunden: Cem (kein Freund) sieht nichts
+select (bath_stats('way/1') ->> 'n')::int = 0 as stats_stranger_sees_none;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select (bath_stats('way/1') ->> 'n')::int = 1 as stats_friend_ok, bath_stats('way/1') -> 'opt' ? 'Gastronomie / Kiosk' as stats_opt;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select (bath_stats('way/1') ->> 'n')::int = 1 as stats_own_ok;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select count(*) = 1 as nearby_ok from nearby_baths(50.9327, 6.9497);
 select (nearest_bath(50.95, 6.92)).dist > 0 as nearest_ok;
 select count(*) = 2 as bbox_ok from baths_in_bbox(6, 50, 7.5, 51.5);

@@ -1,15 +1,14 @@
 import type { LatLon } from '../lib/geo';
 
-export type BathType = 'hallen' | 'frei' | 'spass' | 'therme' | 'natur' | 'hotel';
+export type BathType = 'hallen' | 'frei' | 'spass' | 'therme' | 'natur';
 export type BathStatus = 'open' | 'seasonal_closed' | 'closed';
 
-export const BATH_TYPES: Record<BathType, { name: string; icon: 'pool' | 'sun' | 'slide' | 'steam' | 'tree' | 'lock' }> = {
+export const BATH_TYPES: Record<BathType, { name: string; icon: 'pool' | 'sun' | 'slide' | 'steam' | 'tree' }> = {
   hallen: { name: 'Hallenbad', icon: 'pool' },
   frei: { name: 'Freibad', icon: 'sun' },
   spass: { name: 'Spaßbad', icon: 'slide' },
   therme: { name: 'Therme', icon: 'steam' },
   natur: { name: 'Naturbad', icon: 'tree' },
-  hotel: { name: 'Hotel- oder Mitgliederbad', icon: 'lock' },
 };
 export const MAIN_TYPES: BathType[] = ['hallen', 'frei', 'spass', 'therme', 'natur'];
 
@@ -23,6 +22,7 @@ export interface Bath extends LatLon {
   continent: string;
   features: string[];
   seasonal: boolean;
+  /** z. B. „Nur für Vereinsmitglieder“ */
   access: string | null;
   status: BathStatus;
 }

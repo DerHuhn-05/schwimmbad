@@ -29,7 +29,7 @@ export function CheckInFlow() {
       if ((app.location.accuracy ?? 9999) > MAX_ACCURACY_M) return manual && app.setFlow({ k: 'accuracy' });
       let hits = await api.nearby(pos);
       app.remember(hits);
-      hits = hits.filter((b) => (b.type !== 'hotel' || app.showHotel) && (manual || !isDeclined(app.declined, b.id, pos)));
+      hits = hits.filter((b) => manual || !isDeclined(app.declined, b.id, pos));
       if (!hits.length) {
         if (manual) app.setFlow({ k: 'none', nearest: await api.nearest(pos).catch(() => null) });
         return;

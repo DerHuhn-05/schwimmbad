@@ -8,14 +8,22 @@ const feature = (id: string, tags: Record<string, string>, geometry: object) => 
 describe('OSM-Import', () => {
   it('ordnet Tags den Badtypen zu', () => {
     expect(classify({ leisure: 'sports_centre', sport: 'swimming' })).toBe('hallen');
-    expect(classify({ leisure: 'sports_centre', sport: 'swimming;fitness', access: 'members' })).toBe('hotel');
+    // Vereinsbad: normales Bad; Hotelbad: nicht importieren
+    expect(classify({ leisure: 'sports_centre', sport: 'swimming;fitness', access: 'members' })).toBe('hallen');
+    expect(classify({ leisure: 'swimming_pool', name: 'Vereinsbad', access: 'members' })).toBe('frei');
+    expect(classify({ leisure: 'swimming_pool', name: 'Hotelpool', indoor: 'yes', access: 'customers' })).toBeNull();
+    expect(classify({ leisure: 'swimming_pool', name: 'Spa', indoor: 'yes', tourism: 'hotel' })).toBeNull();
     expect(classify({ leisure: 'swimming_pool', name: 'Freibad Süd', access: 'yes' })).toBe('frei');
     expect(classify({ leisure: 'swimming_pool', name: 'Becken', indoor: 'yes' })).toBe('hallen');
     expect(classify({ leisure: 'swimming_pool', access: 'yes' })).toBeNull(); // ohne Namen
     expect(classify({ leisure: 'swimming_pool', name: 'Pool', access: 'private' })).toBeNull();
     expect(classify({ leisure: 'water_park' })).toBe('spass');
     expect(classify({ amenity: 'public_bath', 'bath:type': 'thermal' })).toBe('therme');
-    expect(classify({ leisure: 'bathing_place', name: 'Badesee' })).toBe('natur');
+    // Nur offizielle Strand- und Seebäder, keine freien Badestellen
+    expect(classify({ leisure: 'bathing_place', name: 'Badestelle am Fluss' })).toBeNull();
+    expect(classify({ leisure: 'bathing_place', name: 'Strandbad Wannsee', operator: 'Berliner Bäder' })).toBe('natur');
+    expect(classify({ leisure: 'swimming_area', name: 'Seebad', fee: 'yes' })).toBe('natur');
+    expect(classify({ leisure: 'beach_resort', name: 'Strandbad' })).toBe('natur');
     expect(CONTINENT.DE).toBe('Europa');
     expect(CONTINENT.AU).toBe('Ozeanien');
   });
@@ -28,6 +36,12 @@ describe('OSM-Import', () => {
     const multi = toBath(feature('r5', { leisure: 'water_park', name: 'Spaßbad' }, { type: 'MultiPolygon', coordinates: [square(7, 51, 0.002)] }), 'DE');
     expect(multi.row.id).toBe('relation/5');
     expect(multi.row.geom).toMatch(/^SRID=4326;MULTIPOLYGON/);
+  });
+
+  it('übernimmt den Hinweis für Vereinsbäder', () => {
+    const club = toBath(feature('w9', { leisure: 'swimming_pool', name: 'SV Delphin', access: 'members' }, { type: 'Polygon', coordinates: square(7, 51, 0.002) }), 'DE');
+    expect(club.row.type).toBe('frei');
+    expect(club.row.access).toBe('Nur für Vereinsmitglieder');
   });
 
   it('lässt Planschbecken weg und zählt Becken im Sportbad nicht doppelt', () => {

@@ -34,7 +34,6 @@ create table bahnfrei.profile_settings (
   home_city text,
   fav_type text,
   notif jsonb not null default '{"req":true,"friend":false,"badge":true,"incomplete":true,"season":true,"mail":true}',
-  age_confirmed_at timestamptz,
   tos_accepted_at timestamptz,
   is_admin boolean not null default false
 );
@@ -47,12 +46,8 @@ begin
     return new;
   end if;
   insert into bahnfrei.profiles (id, username) values (new.id, new.raw_user_meta_data ->> 'username');
-  insert into bahnfrei.profile_settings (user_id, age_confirmed_at, tos_accepted_at)
-  values (
-    new.id,
-    case when (new.raw_user_meta_data ->> 'age_confirmed')::boolean then now() end,
-    case when (new.raw_user_meta_data ->> 'tos_accepted')::boolean then now() end
-  );
+  insert into bahnfrei.profile_settings (user_id, tos_accepted_at)
+  values (new.id, case when (new.raw_user_meta_data ->> 'tos_accepted')::boolean then now() end);
   return new;
 end $$;
 create trigger bahnfrei_on_auth_user_created after insert on auth.users
@@ -95,7 +90,7 @@ $$;
 create table bahnfrei.baths (
   id text primary key,                       -- z. B. "way/123456"
   name text not null,
-  type text not null check (type in ('hallen', 'frei', 'spass', 'therme', 'natur', 'hotel')),
+  type text not null check (type in ('hallen', 'frei', 'spass', 'therme', 'natur')),
   city text,
   region text,
   country_code char(2),
@@ -106,7 +101,7 @@ create table bahnfrei.baths (
   lng double precision,
   features text[] not null default '{}',
   seasonal boolean not null default false,
-  access text,                               -- z. B. "Nur für Hotelgäste"
+  access text,                               -- z. B. "Nur für Vereinsmitglieder"
   status text not null default 'open' check (status in ('open', 'seasonal_closed', 'closed')),
   osm_tags jsonb,
   updated_at timestamptz not null default now()
@@ -269,7 +264,7 @@ create or replace function bahnfrei.nearest_bath(p_lat double precision, p_lng d
 returns table (bath bahnfrei.baths, dist double precision)
 language sql stable set search_path = bahnfrei, extensions as $$
   select b, ST_Distance(b.geom::geography, ST_SetSRID(ST_MakePoint(p_lng, p_lat), 4326)::geography)
-  from bahnfrei.baths b where b.type <> 'hotel' and b.status <> 'closed'
+  from bahnfrei.baths b where b.status <> 'closed'
   order by b.center <-> ST_SetSRID(ST_MakePoint(p_lng, p_lat), 4326) limit 1;
 $$;
 
@@ -278,9 +273,10 @@ language sql stable set search_path = bahnfrei, extensions as $$
   select ST_AsGeoJSON(geom)::jsonb from bahnfrei.baths where id = p_id;
 $$;
 
--- Durchschnittswerte eines Bades: nur Zahlen, nie wer was bewertet hat.
+-- Durchschnittswerte eines Bades aus deinen eigenen Bewertungen und denen deiner Freunde.
+-- Ohne "security definer": Die Zugriffsregel auf checkins (eigene + Freunde) gilt auch hier.
 create or replace function bahnfrei.bath_stats(p_id text) returns jsonb
-language sql stable security definer set search_path = bahnfrei as $$
+language sql stable set search_path = bahnfrei as $$
   select jsonb_build_object(
     'n', count(*),
     'overall', avg((req ->> 'overall')::numeric),

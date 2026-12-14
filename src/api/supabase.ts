@@ -149,7 +149,7 @@ export class SupabaseApi implements Api {
       password: d.password,
       options: {
         // "app" sorgt dafür, dass nur Bahnfrei-Registrierungen ein Bahnfrei-Profil bekommen (geteiltes Projekt)
-        data: { app: 'bahnfrei', username: d.username, age_confirmed: true, tos_accepted: true },
+        data: { app: 'bahnfrei', username: d.username, tos_accepted: true },
         emailRedirectTo: location.origin + location.pathname,
       },
     });
