@@ -7,10 +7,10 @@ Gebaut nach dem „Schwimmbad-Check-in-App – Inhalts- & Funktionskonzept“ un
 
 ## Einrichten
 
-Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027**, aber vollständig getrennt (eigenes Schema `bahnfrei`, siehe unten). Reihenfolge:
+Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027** (und popstop), aber getrennt: Alles von Bahnfrei beginnt mit `bahnfrei_`, siehe unten. Eine Schema-Freigabe im Dashboard ist nicht nötig. Reihenfolge:
 
-1. **Schema anlegen:** Supabase → SQL Editor → Inhalt von `supabase/schema.sql` einfügen → Run. Nicht `supabase db push` benutzen – die Migrationshistorie gehört der GitHub-Verbindung von zela-2027. Kommt „relation "profiles" already exists“, ist Bahnfrei schon (teilweise) angelegt: erst `supabase/reset-bahnfrei.sql` ausführen (entfernt nur Bahnfrei, nicht zela-2027), dann `schema.sql` noch einmal.
-2. **Schema freigeben:** Im Dashboard unter *Integrations › Data API › Settings* (je nach Version *Project Settings › Data API*) bei **Exposed schemas** `bahnfrei` hinzufügen. Vorhandene Einträge (z. B. `public`, `graphql_public`, `popstop`) stehen lassen. `supabase/expose_bahnfrei_schema.sql` hilft nur, wenn die Liste schon per SQL verwaltet wird; sonst bricht es bewusst ab.
+1. **Aufräumen:** Supabase → SQL Editor → Inhalt von `supabase/reset-bahnfrei.sql` → Run. Entfernt nur frühere Bahnfrei-Stände (auch das alte Schema `bahnfrei`), nicht zela-2027 oder popstop. Bei einem ganz neuen Projekt schadet es nicht.
+2. **Datenbank anlegen:** neue Query → Inhalt von `supabase/schema.sql` → Run. Nicht `supabase db push` benutzen – die Migrationshistorie gehört der GitHub-Verbindung von zela-2027.
 3. **Anmeldung einstellen:** *Authentication › Sign In / Providers*: E-Mail aktiv. *Authentication › URL Configuration*: `https://derhuhn-05.github.io/schwimmbad/` als Redirect URL ergänzen (vorhandene Einträge stehen lassen, gilt fürs ganze Projekt).
 4. **GitHub-Secrets** (Repo → Settings → Secrets and variables → Actions):
    - `VITE_SUPABASE_URL` – Project URL
@@ -19,7 +19,7 @@ Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027**, aber vollstän
 5. **GitHub Pages:** Repo → Settings → Pages → Source: **GitHub Actions**.
 6. **Veröffentlichen:** Actions → „Web-App veröffentlichen“ → Run workflow. Ohne die Secrets bricht der Workflow mit einer klaren Meldung ab.
 7. **Bäder importieren:** Actions → „Bäder importieren“ → Run workflow. Zum Testen nur `europe/germany=DE` eintragen. Danach läuft der Import am 2. jedes Monats von selbst.
-8. **Admin werden** (für Vorschläge und gemeldete Fotos): `update bahnfrei.profile_settings set is_admin = true where user_id = (select id from bahnfrei.profiles where username = 'deinname');`
+8. **Admin werden** (für Vorschläge und gemeldete Fotos): `update bahnfrei_profile_settings set is_admin = true where user_id = (select id from bahnfrei_profiles where username = 'deinname');`
 
 `.github/workflows/keepalive.yml` ruft die Datenbank täglich auf, damit Supabase Free nicht nach 7 Tagen pausiert.
 
@@ -39,13 +39,13 @@ Ohne Zugangsdaten zeigt die App „Bahnfrei ist noch nicht eingerichtet“ – e
 
 | Bereich | zela-2027 | Bahnfrei |
 | --- | --- | --- |
-| Tabellen & Funktionen | `public.zela_*` | Schema `bahnfrei` |
+| Tabellen & Funktionen | `public.zela_*` | `public.bahnfrei_*`; Rechte nur einzeln für diese Objekte |
 | Anmeldung | eigene (`zela_users`) | Supabase Auth; Trigger `bahnfrei_on_auth_user_created` reagiert nur auf Registrierungen mit `app = 'bahnfrei'` |
 | Dateien | – | Bucket `bahnfrei-photos`, Policies `bahnfrei_*` |
 | Edge Functions | `api` | keine |
 | Migrationen | GitHub-Verbindung | per Hand im SQL Editor |
 
-`supabase/tests/run.sh` spielt beide Apps in beiden Reihenfolgen in ein Postgres + PostGIS ein und prüft, dass sich außerhalb von `bahnfrei` nichts ändert; danach alle Check-in- und Zugriffsregeln.
+`supabase/tests/run.sh` spielt beide Apps in beiden Reihenfolgen in ein Postgres + PostGIS ein und prüft, dass sich an allem ohne `bahnfrei_`-Präfix nichts ändert – auch beim Aufräumen und beim Umstieg vom früheren Schema `bahnfrei`; danach alle Check-in- und Zugriffsregeln.
 
 ## Was umgesetzt ist
 
@@ -74,7 +74,7 @@ src/map/            Kartenskin und Kartenkomponente
 src/lib/            Regeln, Statistik & Badges, Formatierung, Bild, Rechtstexte
 src/styles/         Design-Tokens (Bahnfrei) und Komponenten-CSS
 public/             Manifest, Service Worker, Icons, Ländergrenzen (Natural Earth)
-supabase/           schema.sql, Aufräumen (reset-bahnfrei.sql), Schema-Freigabe, SQL-Tests
+supabase/           schema.sql, Aufräumen (reset-bahnfrei.sql), SQL-Tests
 scripts/            OSM-Import
 ```
 

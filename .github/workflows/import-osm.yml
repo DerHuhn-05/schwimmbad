@@ -1,6 +1,6 @@
-# Lädt Schwimmbäder aus OpenStreetMap (Geofabrik-Auszüge, gefiltert mit osmium) in bahnfrei.baths.
+# Lädt Schwimmbäder aus OpenStreetMap (Geofabrik-Auszüge, gefiltert mit osmium) in bahnfrei_baths.
 # Start: Actions → „Bäder importieren“ → Run workflow.
-# Secrets: VITE_SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY. Schreibt nur ins Schema "bahnfrei".
+# Secrets: VITE_SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY. Schreibt nur in die Tabelle bahnfrei_baths.
 name: Bäder importieren
 on:
   workflow_dispatch:

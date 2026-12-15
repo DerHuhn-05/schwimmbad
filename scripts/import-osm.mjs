@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Schreibt öffentliche Bäder aus einem OpenStreetMap-Auszug in die Supabase-Tabelle bahnfrei.baths.
+ * Schreibt öffentliche Bäder aus einem OpenStreetMap-Auszug in die Supabase-Tabelle bahnfrei_baths.
  * Eingabe: GeoJSON-Sequenz von `osmium export` (siehe .github/workflows/import-osm.yml).
  *
  *   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/import-osm.mjs baeder.geojsonseq DE
@@ -211,14 +211,13 @@ export function dedupe(items, pools = []) {
 async function upsert(rows) {
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   for (let i = 0; i < rows.length; i += BATCH) {
-    const res = await fetch(`${url}/rest/v1/baths?on_conflict=id`, {
+    const res = await fetch(`${url}/rest/v1/bahnfrei_baths?on_conflict=id`, {
       method: 'POST',
       headers: {
         apikey: key,
         // Alter service_role-Key (JWT, beginnt mit „eyJ“) zusätzlich als Bearer; neuer Secret-Key (sb_secret_…) nur als apikey
         ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}),
         'Content-Type': 'application/json',
-        'Content-Profile': 'bahnfrei', // nur ins Schema von Bahnfrei schreiben (Projekt wird geteilt)
         Prefer: 'resolution=merge-duplicates,return=minimal',
       },
       body: JSON.stringify(rows.slice(i, i + BATCH)),

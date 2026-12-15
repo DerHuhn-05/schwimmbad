@@ -17,12 +17,11 @@ jobs:
           if [ -z "$URL" ] || [ -z "$KEY" ]; then
             echo "::error title=Secrets fehlen::VITE_SUPABASE_URL und VITE_SUPABASE_ANON_KEY anlegen."; exit 1
           fi
-          code=$(curl -sS -o body.txt -w '%{http_code}' "$URL/rest/v1/baths?select=id&limit=1" -H "apikey: $KEY" -H "Accept-Profile: bahnfrei")
+          code=$(curl -sS -o body.txt -w '%{http_code}' "$URL/rest/v1/bahnfrei_baths?select=id&limit=1" -H "apikey: $KEY")
           echo "HTTP $code"; cat body.txt; echo
           case "$code" in
             200) echo "Datenbank erreichbar." ;;
-            406) echo "::error title=Schema nicht freigegeben::Supabase › Data API › Exposed schemas: bahnfrei hinzufügen (oder supabase/expose_bahnfrei_schema.sql ausführen)."; exit 1 ;;
             401) echo "::error title=Schlüssel falsch::VITE_SUPABASE_ANON_KEY prüfen (öffentlicher anon-/publishable-Schlüssel)."; exit 1 ;;
-            404) echo "::error title=Tabelle fehlt::supabase/schema.sql im SQL Editor ausführen."; exit 1 ;;
+            404) echo "::error title=Tabelle fehlt::supabase/reset-bahnfrei.sql und danach supabase/schema.sql im SQL Editor ausführen."; exit 1 ;;
             *) echo "::error title=Supabase antwortet nicht wie erwartet::HTTP $code"; exit 1 ;;
           esac

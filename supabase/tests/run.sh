@@ -35,13 +35,25 @@ for f in $ZELA_MIG; do $P -d $DB -f "$f"; done
 before=$(snap)
 $P -d $DB -f $MIG
 $P -d $DB -f supabase/reset-bahnfrei.sql
-[ "$($P -d $DB -At -c "select count(*) from pg_namespace where nspname = 'bahnfrei'")" = "0" ] || { echo "   FEHLER: Schema bahnfrei noch da"; exit 1; }
+[ "$($P -d $DB -At -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname like 'bahnfrei\_%'")" = "0" ] || { echo "   FEHLER: Bahnfrei-Tabellen noch da"; exit 1; }
+[ "$($P -d $DB -At -c "select count(*) from pg_proc where proname like 'bahnfrei\_%'")" = "0" ] || { echo "   FEHLER: Bahnfrei-Funktionen noch da"; exit 1; }
 [ "$($P -d $DB -At -c "select count(*) from pg_policies where policyname like 'bahnfrei%'")" = "0" ] || { echo "   FEHLER: Speicher-Regeln noch da"; exit 1; }
 $P -d $DB -f $MIG
 after=$(snap)
 [ "$before" = "$after" ] && echo "   ok" || { echo "   FEHLER: Objekte außerhalb von bahnfrei verändert"; exit 1; }
 
-echo "5) Regeln und Zugriffsrechte"
+echo "5) Früherer Stand (Schema bahnfrei) → Aufräumen → neu"
+fresh
+for f in $ZELA_MIG; do $P -d $DB -f "$f"; done
+before=$(snap)
+git show 22056ab:supabase/schema.sql | $P -d $DB >/dev/null
+$P -d $DB -f supabase/reset-bahnfrei.sql
+$P -d $DB -f $MIG
+[ "$($P -d $DB -At -c "select count(*) from pg_namespace where nspname = 'bahnfrei'")" = "0" ] || { echo "   FEHLER: altes Schema noch da"; exit 1; }
+after=$(snap)
+[ "$before" = "$after" ] && echo "   ok" || { echo "   FEHLER: Objekte außerhalb von Bahnfrei verändert"; exit 1; }
+
+echo "6) Regeln und Zugriffsrechte"
 out=$($P -d $DB -At -f supabase/tests/rules_test.sql 2>&1 | grep -vE '^(SET|GRANT|INSERT|CREATE|UPDATE|DELETE|RESET|ALTER|)$' || true)
 echo "$out" | sed 's/^/   /'
 if echo "$out" | grep -qE 'FAIL|ERROR|^f$|\|f$|^f\|'; then echo "   FEHLER"; exit 1; fi

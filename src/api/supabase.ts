@@ -8,9 +8,9 @@ import {
 } from './types';
 
 // Echtes Backend (supabase/schema.sql). Alle Regeln prüft der Server; die App zeigt nur an.
-// Das Supabase-Projekt wird mit zela-2027 geteilt: Bahnfrei nutzt nur das Schema "bahnfrei"
-// und den Bucket "bahnfrei-photos".
-const SCHEMA = 'bahnfrei';
+// Das Supabase-Projekt wird mit zela-2027 geteilt: Tabellen und Funktionen von Bahnfrei beginnen
+// mit „bahnfrei_“, Fotos liegen im Bucket „bahnfrei-photos“. Eingebettete Tabellen bekommen
+// kurze Namen (baths:bahnfrei_baths), damit die Antworten gleich aufgebaut sind.
 const BUCKET = 'bahnfrei-photos';
 const TIMEOUT_MS = 15_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
@@ -47,7 +47,7 @@ function translate(msg: string): string {
   if (/Password should be at least/i.test(msg)) return 'Das Passwort ist zu kurz.';
   if (/should be different|same.*password/i.test(msg)) return 'Das neue Passwort muss sich vom alten unterscheiden.';
   if (/rate limit|only request this after|security purposes/i.test(msg)) return 'Gerade wurden zu viele E-Mails verschickt. Versuch es in ein paar Minuten noch einmal.';
-  if (/schema must be one of|Invalid schema/i.test(msg)) return 'Die Datenbank ist noch nicht freigegeben (Schema „bahnfrei“). Siehe README, Schritt „Schema freigeben“.';
+  if (/Could not find the (table|function)|relation .* does not exist|PGRST20[25]/i.test(msg)) return 'Die Datenbank ist noch nicht eingerichtet (supabase/schema.sql fehlt). Siehe README.';
   if (/mime type|payload too large|exceeded the maximum/i.test(msg)) return 'Dieses Bild können wir nicht speichern. Versuch ein anderes Foto.';
   if (/Zeitüberschreitung|timeout|AbortError/i.test(msg)) return 'Der Server antwortet gerade nicht. Prüf deine Verbindung und versuch es noch einmal.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Keine Verbindung. Prüf dein Internet und versuch es noch einmal.';
@@ -78,7 +78,7 @@ function toBath(r: Row): Bath {
   };
 }
 
-const CHECKIN_COLS = 'id, created_at, req, opt, act, meters, dur, note, feats, first_in_bath, baths(*), photos(id, path)';
+const CHECKIN_COLS = 'id, created_at, req, opt, act, meters, dur, note, feats, first_in_bath, baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path)';
 
 function toCheckIn(r: Row): CheckIn {
   return {
@@ -94,7 +94,6 @@ export class SupabaseApi implements Api {
 
   constructor(url: string, key: string) {
     this.sb = createClient(url, key, {
-      db: { schema: SCHEMA },
       auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bahnfrei-auth' },
       global: { fetch: timedFetch },
     });
@@ -107,8 +106,8 @@ export class SupabaseApi implements Api {
 
   private async loadMe(id: string, email: string): Promise<User | null> {
     const [p, s] = await Promise.all([
-      this.sb.from('profiles').select('id, username').eq('id', id).maybeSingle(),
-      this.sb.from('profile_settings').select('*').eq('user_id', id).maybeSingle(),
+      this.sb.from('bahnfrei_profiles').select('id, username').eq('id', id).maybeSingle(),
+      this.sb.from('bahnfrei_profile_settings').select('*').eq('user_id', id).maybeSingle(),
     ]);
     fail(p.error);
     if (!p.data) return (this.me = null); // Konto einer anderen App im selben Projekt
@@ -139,7 +138,7 @@ export class SupabaseApi implements Api {
   }
 
   async usernameAvailable(name: string) {
-    return must(await this.sb.rpc('username_available', { p_name: name })) as boolean;
+    return must(await this.sb.rpc('bahnfrei_username_available', { p_name: name })) as boolean;
   }
 
   async signUp(d: SignUpData) {
@@ -188,17 +187,17 @@ export class SupabaseApi implements Api {
   async updateUser(patch: Partial<Pick<User, 'homeCity' | 'favType' | 'notif'>>) {
     const id = this.uid();
     const next = { ...this.me!, ...patch };
-    must(await this.sb.from('profile_settings').update({ home_city: next.homeCity || null, fav_type: next.favType, notif: next.notif }).eq('user_id', id));
+    must(await this.sb.from('bahnfrei_profile_settings').update({ home_city: next.homeCity || null, fav_type: next.favType, notif: next.notif }).eq('user_id', id));
     return (this.me = next);
   }
 
   async deleteAccount() {
     const id = this.uid();
     // Erst die Bilddateien über die Speicher-Schnittstelle löschen, dann das Konto (löscht den Rest)
-    const photos = (await this.sb.from('photos').select('path').eq('user_id', id)).data ?? [];
+    const photos = (await this.sb.from('bahnfrei_photos').select('path').eq('user_id', id)).data ?? [];
     const paths = (photos as Row[]).map((p) => p.path as string);
     for (let i = 0; i < paths.length; i += 100) await this.sb.storage.from(BUCKET).remove(paths.slice(i, i + 100));
-    must(await this.sb.rpc('delete_account'));
+    must(await this.sb.rpc('bahnfrei_delete_account'));
     await this.sb.auth.signOut();
     this.me = null;
   }
@@ -206,23 +205,23 @@ export class SupabaseApi implements Api {
   // ---------- Bäder ----------
 
   async bathsInBounds(b: Bounds) {
-    const rows = must(await this.sb.rpc('baths_in_bbox', { w: b.west, s: b.south, e: b.east, n: b.north })) as Row[];
+    const rows = must(await this.sb.rpc('bahnfrei_baths_in_bbox', { w: b.west, s: b.south, e: b.east, n: b.north })) as Row[];
     return rows.map(toBath);
   }
 
   async bathsByIds(ids: string[]) {
     if (!ids.length) return [];
-    const rows = must(await this.sb.from('baths').select('*').in('id', ids.slice(0, 500))) as Row[];
+    const rows = must(await this.sb.from('bahnfrei_baths').select('*').in('id', ids.slice(0, 500))) as Row[];
     return rows.map(toBath);
   }
 
   async bath(id: string): Promise<BathDetail | null> {
     const [b, stats, shape, visits] = await Promise.all([
-      this.sb.from('baths').select('*').eq('id', id).maybeSingle(),
-      this.sb.rpc('bath_stats', { p_id: id }),
-      this.sb.rpc('bath_shape', { p_id: id }),
+      this.sb.from('bahnfrei_baths').select('*').eq('id', id).maybeSingle(),
+      this.sb.rpc('bahnfrei_bath_stats', { p_id: id }),
+      this.sb.rpc('bahnfrei_bath_shape', { p_id: id }),
       // Zugriffsregeln: nur Check-ins von Freunden (und eigene) sind sichtbar
-      this.me ? this.sb.from('checkins').select('user_id, profiles(id, username)').eq('bath_id', id).neq('user_id', this.me.id).limit(200) : Promise.resolve({ data: [] as Row[] }),
+      this.me ? this.sb.from('bahnfrei_checkins').select('user_id, profiles:bahnfrei_profiles(id, username)').eq('bath_id', id).neq('user_id', this.me.id).limit(200) : Promise.resolve({ data: [] as Row[] }),
     ]);
     fail(b.error);
     if (!b.data) return null;
@@ -243,52 +242,52 @@ export class SupabaseApi implements Api {
   async searchBaths(q: string) {
     const s = q.trim().replace(/[%_,()*]/g, '');
     if (s.length < 2) return [];
-    const rows = must(await this.sb.from('baths').select('*').or(`name.ilike.%${s}%,city.ilike.%${s}%`).neq('status', 'closed').limit(30)) as Row[];
+    const rows = must(await this.sb.from('bahnfrei_baths').select('*').or(`name.ilike.%${s}%,city.ilike.%${s}%`).neq('status', 'closed').limit(30)) as Row[];
     return rows.map(toBath);
   }
 
   async nearby(pos: LatLon): Promise<NearbyBath[]> {
-    const rows = must(await this.sb.rpc('nearby_baths', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
+    const rows = must(await this.sb.rpc('bahnfrei_nearby_baths', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
     return rows.map((r) => ({ ...toBath(r.bath), distance: r.dist }));
   }
 
   async nearest(pos: LatLon): Promise<NearbyBath | null> {
-    const rows = must(await this.sb.rpc('nearest_bath', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
+    const rows = must(await this.sb.rpc('bahnfrei_nearest_bath', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
     return rows[0] ? { ...toBath(rows[0].bath), distance: rows[0].dist } : null;
   }
 
   // ---------- Check-ins ----------
 
   async myCheckIns() {
-    const rows = must(await this.sb.from('checkins').select(CHECKIN_COLS).eq('user_id', this.uid()).order('created_at', { ascending: false }).limit(5000)) as Row[];
+    const rows = must(await this.sb.from('bahnfrei_checkins').select(CHECKIN_COLS).eq('user_id', this.uid()).order('created_at', { ascending: false }).limit(5000)) as Row[];
     return this.withUrls(rows.map(toCheckIn));
   }
 
   async checkIn(bathId: string, pos: LatLon, accuracy: number, r: Rating) {
     this.uid();
-    const row = must(await this.sb.rpc('check_in', {
+    const row = must(await this.sb.rpc('bahnfrei_check_in', {
       p_bath_id: bathId, p_lat: pos.lat, p_lng: pos.lon, p_accuracy: accuracy, p_req: r.req, p_opt: r.opt, p_act: r.act,
       p_meters: r.meters || null, p_dur: r.dur || null, p_note: r.note || null, p_feats: r.feats,
     })) as Row;
-    return toCheckIn(must(await this.sb.from('checkins').select(CHECKIN_COLS).eq('id', row.id).single()) as Row);
+    return toCheckIn(must(await this.sb.from('bahnfrei_checkins').select(CHECKIN_COLS).eq('id', row.id).single()) as Row);
   }
 
   async updateCheckIn(id: string, r: Rating) {
-    const row = must(await this.sb.from('checkins')
+    const row = must(await this.sb.from('bahnfrei_checkins')
       .update({ req: r.req, opt: r.opt, act: r.act, meters: r.meters || null, dur: r.dur || null, note: r.note || null, feats: r.feats })
       .eq('id', id).select(CHECKIN_COLS).single()) as Row;
     return (await this.withUrls([toCheckIn(row)]))[0];
   }
 
   async undoCheckIn(id: string) {
-    const { error } = await this.sb.rpc('undo_checkin', { p_id: id });
+    const { error } = await this.sb.rpc('bahnfrei_undo_checkin', { p_id: id });
     if (error) throw new Error(/undo_window/.test(error.message) ? 'Zurücknehmen geht nur in den ersten 5 Minuten.' : translate(error.message));
   }
 
   async uploadPhoto(checkinId: string, photo: Blob) {
     const path = `${this.uid()}/${checkinId}/${crypto.randomUUID()}.jpg`;
     fail((await this.sb.storage.from(BUCKET).upload(path, photo, { contentType: 'image/jpeg' })).error);
-    const { data, error } = await this.sb.from('photos').insert({ checkin_id: checkinId, path, no_people_confirmed: true }).select('id').single();
+    const { data, error } = await this.sb.from('bahnfrei_photos').insert({ checkin_id: checkinId, path, no_people_confirmed: true }).select('id').single();
     if (error) {
       await this.sb.storage.from(BUCKET).remove([path]);
       fail(error);
@@ -299,11 +298,11 @@ export class SupabaseApi implements Api {
 
   async deletePhoto(photo: Photo) {
     await this.sb.storage.from(BUCKET).remove([photo.path]);
-    must(await this.sb.from('photos').delete().eq('id', photo.id));
+    must(await this.sb.from('bahnfrei_photos').delete().eq('id', photo.id));
   }
 
   async reportPhoto(photoId: string, reason: ReportReason) {
-    const { error } = await this.sb.from('photo_reports').insert({ photo_id: photoId, reason });
+    const { error } = await this.sb.from('bahnfrei_photo_reports').insert({ photo_id: photoId, reason });
     if (error && !/duplicate key/i.test(error.message)) fail(error);
   }
 
@@ -311,8 +310,8 @@ export class SupabaseApi implements Api {
 
   async friends(): Promise<Friends> {
     const id = this.uid();
-    const rows = must(await this.sb.from('friendships').select(
-      'requester, addressee, status, a:profiles!friendships_requester_fkey(id, username), b:profiles!friendships_addressee_fkey(id, username)',
+    const rows = must(await this.sb.from('bahnfrei_friendships').select(
+      'requester, addressee, status, a:bahnfrei_profiles!bahnfrei_friendships_requester_fkey(id, username), b:bahnfrei_profiles!bahnfrei_friendships_addressee_fkey(id, username)',
     )) as Row[];
     const out: Friends = { friends: [], incoming: [], outgoing: [] };
     for (const f of rows) {
@@ -323,7 +322,7 @@ export class SupabaseApi implements Api {
     }
     if (out.friends.length) {
       // Bäder je Freund für die Rangliste (nur unter Freunden sichtbar)
-      const cs = (await this.sb.from('checkins').select('user_id, bath_id').in('user_id', out.friends.map((f) => f.id)).limit(20_000)).data ?? [];
+      const cs = (await this.sb.from('bahnfrei_checkins').select('user_id, bath_id').in('user_id', out.friends.map((f) => f.id)).limit(20_000)).data ?? [];
       const per = new Map<string, Set<string>>();
       for (const c of cs as Row[]) (per.get(c.user_id) ?? per.set(c.user_id, new Set()).get(c.user_id)!).add(c.bath_id);
       for (const f of out.friends) f.bathCount = per.get(f.id)?.size ?? 0;
@@ -333,15 +332,15 @@ export class SupabaseApi implements Api {
 
   async requestFriend(username: string) {
     const id = this.uid();
-    const { data } = await this.sb.from('profiles').select('id').ilike('username', username.replace(/[%_]/g, '')).maybeSingle();
+    const { data } = await this.sb.from('bahnfrei_profiles').select('id').ilike('username', username.replace(/[%_]/g, '')).maybeSingle();
     if (!data || data.id === id) throw new Error(`Niemand heißt „${username}“.`);
-    const { error } = await this.sb.from('friendships').insert({ requester: id, addressee: data.id });
+    const { error } = await this.sb.from('bahnfrei_friendships').insert({ requester: id, addressee: data.id });
     if (error && !/duplicate key/i.test(error.message)) fail(error);
   }
 
   async respondFriend(userId: string, accept: boolean) {
     const id = this.uid();
-    const q = this.sb.from('friendships');
+    const q = this.sb.from('bahnfrei_friendships');
     must(accept
       ? await q.update({ status: 'accepted' }).eq('requester', userId).eq('addressee', id)
       : await q.delete().eq('requester', userId).eq('addressee', id));
@@ -349,8 +348,8 @@ export class SupabaseApi implements Api {
 
   async feed(): Promise<FeedItem[]> {
     const id = this.uid();
-    const rows = must(await this.sb.from('checkins')
-      .select('id, created_at, req, note, profiles(id, username), baths(*), photos(id, path), reactions(emoji, user_id)')
+    const rows = must(await this.sb.from('bahnfrei_checkins')
+      .select('id, created_at, req, note, profiles:bahnfrei_profiles(id, username), baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path), reactions:bahnfrei_reactions(emoji, user_id)')
       .neq('user_id', id).order('created_at', { ascending: false }).limit(50)) as Row[];
     const items = rows.map((r): FeedItem => {
       const reactions: FeedItem['reactions'] = {};
@@ -367,44 +366,44 @@ export class SupabaseApi implements Api {
   async react(checkinId: string, emoji: Reaction | null) {
     const id = this.uid();
     must(emoji
-      ? await this.sb.from('reactions').upsert({ checkin_id: checkinId, user_id: id, emoji })
-      : await this.sb.from('reactions').delete().eq('checkin_id', checkinId).eq('user_id', id));
+      ? await this.sb.from('bahnfrei_reactions').upsert({ checkin_id: checkinId, user_id: id, emoji })
+      : await this.sb.from('bahnfrei_reactions').delete().eq('checkin_id', checkinId).eq('user_id', id));
   }
 
   // ---------- Merkliste, Vorschläge, Export ----------
 
   async bookmarks() {
-    const rows = must(await this.sb.from('bookmarks').select('bath_id').eq('user_id', this.uid())) as Row[];
+    const rows = must(await this.sb.from('bahnfrei_bookmarks').select('bath_id').eq('user_id', this.uid())) as Row[];
     return rows.map((r) => r.bath_id as string);
   }
 
   async toggleBookmark(bathId: string) {
     const id = this.uid();
-    const { data } = await this.sb.from('bookmarks').select('bath_id').eq('user_id', id).eq('bath_id', bathId).maybeSingle();
+    const { data } = await this.sb.from('bahnfrei_bookmarks').select('bath_id').eq('user_id', id).eq('bath_id', bathId).maybeSingle();
     must(data
-      ? await this.sb.from('bookmarks').delete().eq('user_id', id).eq('bath_id', bathId)
-      : await this.sb.from('bookmarks').insert({ bath_id: bathId }));
+      ? await this.sb.from('bahnfrei_bookmarks').delete().eq('user_id', id).eq('bath_id', bathId)
+      : await this.sb.from('bahnfrei_bookmarks').insert({ bath_id: bathId }));
     return !data;
   }
 
   async suggest(kind: SuggestionKind, bathId: string | null, payload: Record<string, unknown>) {
     this.uid();
-    must(await this.sb.from('suggestions').insert({ kind, bath_id: bathId, payload }));
+    must(await this.sb.from('bahnfrei_suggestions').insert({ kind, bath_id: bathId, payload }));
   }
 
   async acceptedSuggestions() {
-    const { count } = await this.sb.from('suggestions').select('id', { count: 'exact', head: true }).eq('user_id', this.uid()).eq('status', 'accepted');
+    const { count } = await this.sb.from('bahnfrei_suggestions').select('id', { count: 'exact', head: true }).eq('user_id', this.uid()).eq('status', 'accepted');
     return count ?? 0;
   }
 
   async exportData() {
     const id = this.uid();
     const [checkins, bookmarks, friendships, photos, suggestions] = await Promise.all([
-      this.sb.from('checkins').select('*, baths(name, city, country_code)').eq('user_id', id),
-      this.sb.from('bookmarks').select('*').eq('user_id', id),
-      this.sb.from('friendships').select('*'),
-      this.sb.from('photos').select('*').eq('user_id', id),
-      this.sb.from('suggestions').select('*').eq('user_id', id),
+      this.sb.from('bahnfrei_checkins').select('*, baths:bahnfrei_baths(name, city, country_code)').eq('user_id', id),
+      this.sb.from('bahnfrei_bookmarks').select('*').eq('user_id', id),
+      this.sb.from('bahnfrei_friendships').select('*'),
+      this.sb.from('bahnfrei_photos').select('*').eq('user_id', id),
+      this.sb.from('bahnfrei_suggestions').select('*').eq('user_id', id),
     ]);
     return {
       benutzer: this.me, checkins: checkins.data, merkliste: bookmarks.data, freundschaften: friendships.data,
