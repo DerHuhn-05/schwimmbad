@@ -36,6 +36,14 @@ describe('OSM-Import', () => {
     expect(classify({ leisure: 'sports_centre', sport: 'swimming', name: 'Hallenfreibad Nord' })).toBe('hallen');
     expect(classify({ leisure: 'sports_centre', sport: 'swimming', name: 'Therme Erding' })).toBe('therme');
     expect(classify({ amenity: 'public_bath', name: 'Stadtbad Mitte' })).toBe('hallen');
+    expect(classify({ leisure: 'water_park', name: 'Hofwiesenbad Gera' })).toBe('frei');
+    expect(classify({ leisure: 'water_park', name: 'Aqua Fun Spaßbad' })).toBe('spass');
+    expect(classify({ amenity: 'public_bath', name: 'Naturfreibad Großer Woog' })).toBe('natur');
+    expect(classify({ leisure: 'water_park', name: 'Wakepark Brombachsee' })).toBeNull();
+    expect(classify({ amenity: 'public_bath', name: 'Kneipp-Wassertretbecken' })).toBeNull();
+    expect(classify({ amenity: 'public_bath', 'bath:type': 'lake', name: 'Badestelle Nymphensee' })).toBeNull();
+    expect(classify({ amenity: 'public_bath', 'bath:type': 'hammam', name: 'Pascha' })).toBeNull();
+    expect(classify({ leisure: 'swimming_pool', name: 'Löschteich Kleinmünster', access: 'yes' })).toBeNull();
   });
 
   it('ordnet Sportzentren ohne klare Angabe über ihre Becken ein', () => {

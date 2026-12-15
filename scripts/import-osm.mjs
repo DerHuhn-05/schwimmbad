@@ -46,13 +46,16 @@ export function isOfficialBathingPlace(t) {
 export function typeFromName(name = '') {
   const n = name.toLowerCase();
   if (/hallenfreibad|kombibad|kombi-bad/.test(n)) return 'hallen';
-  if (/therme|thermal|thermen|heilbad|kurbad|mineralbad|solebad|\bsole\b|\bspa\b/.test(n)) return 'therme';
+  if (/naturbad|naturfreibad|naturerlebnisbad|naturschwimmbad|strandbad|seebad|badesee|flussbad|moorbad|badestelle|badeplatz|badestrand|badeweiher/.test(n)) return 'natur';
   if (/erlebnisbad|spaßbad|spassbad|freizeitbad|aqua ?park|aqualand|wasserwelt|wasserpark|water ?park|badeparadies|badeland|tropical|aquadrom|rutschen/.test(n)) return 'spass';
-  if (/strandbad|seebad|naturbad|naturfreibad|naturerlebnisbad|badesee|flussbad|moorbad/.test(n)) return 'natur';
   if (/freibad|waldbad|waldschwimmbad|sommerbad|parkbad|freiluftbad|open[- ]?air|schwimmbad im freien|piscine (en )?plein air|openluchtbad/.test(n)) return 'frei';
+  if (/therme|thermal|thermen|heilbad|kurbad|mineralbad|solebad|(^|[\s-])sole([\s-]|$)|(^|\s)spa(\s|$)/.test(n)) return 'therme';
   if (/hallenbad|schwimmhalle|hallenschwimmbad|schwimmzentrum|sportbad|stadtbad|piscine couverte|binnenbad|krytý bazén|kryty basen/.test(n)) return 'hallen';
   return null;
 }
+
+/** Kein Schwimmbad, auch wenn so getaggt: Wakeboard-Anlagen, Kneipp-Becken, Löschteiche … */
+const NOT_A_BATH = /wakepark|wake ?park|wasserski|wakeboard|kneipp|wassertret|löschteich|feuerlösch|planschbecken|spielplatz|minigolf|hamam|hammam|fußbad|fussbad/i;
 
 /**
  * Ordnet OSM-Tags einem Badtyp zu; null = nicht importieren. `why` sagt, woher der Typ kommt
@@ -63,16 +66,25 @@ export function typeFromName(name = '') {
 export function classifyWhy(t) {
   const access = t.access || '';
   if (access === 'private' || access === 'no' || access === 'customers' || t.tourism === 'hotel') return null;
+  if (NOT_A_BATH.test(t.name || '')) return null;
   const byName = typeFromName(t.name);
+  if (byName === 'natur' && /badestelle|badeplatz|badestrand|badeweiher/i.test(t.name || '') && !isOfficialBathingPlace(t) && t.leisure !== 'sports_centre') return null;
   if (t.leisure === 'beach_resort' || t.leisure === 'bathing_place' || t.leisure === 'swimming_area') {
     return isOfficialBathingPlace(t) ? { type: 'natur', why: 'tag' } : null;
   }
   if (t.leisure === 'water_park') {
     if (byName) return { type: byName, why: 'name' };
     // „Schwimmbad Musterstadt“ als water_park ist in Deutschland fast immer ein Freibad
-    return { type: /schwimmbad|\bbad\b|bad$/i.test(t.name || '') ? 'frei' : 'spass', why: 'tag' };
+    return { type: /bad/i.test(t.name || '') ? 'frei' : 'spass', why: 'tag' };
   }
-  if (t.amenity === 'public_bath') return { type: byName === 'hallen' || byName === 'frei' ? byName : 'therme', why: byName ? 'name' : 'tag' };
+  if (t.amenity === 'public_bath') {
+    // bath:type: thermal/hot_spring = Therme; lake/river/sea = Badestelle (nur offizielle); onsen/hammam/foot_bath = keine Schwimmbäder
+    const bt = t['bath:type'] || '';
+    if (/hammam|onsen|foot_bath|sento/.test(bt)) return null;
+    if (/lake|river|sea/.test(bt)) return isOfficialBathingPlace(t) ? { type: 'natur', why: 'tag' } : null;
+    if (byName) return { type: byName, why: 'name' };
+    return { type: 'therme', why: 'tag' };
+  }
   if (t.leisure === 'sports_centre' && /(^|;)swimming(;|$)/.test(t.sport || '')) {
     if (byName) return { type: byName, why: 'name' };
     if (t.indoor === 'no' || t.location === 'outdoor') return { type: 'frei', why: 'tag' };
@@ -161,7 +173,8 @@ export function toBath(feature, cc) {
     },
     rings: outers,
     center,
-    pool: t.leisure === 'swimming_pool',
+    // Becken und Badebereiche innerhalb eines Bades zählen nicht extra
+    pool: t.leisure === 'swimming_pool' || t.leisure === 'swimming_area',
     why: c.why,
     site: t.leisure === 'sports_centre' || t.leisure === 'water_park',
   };
