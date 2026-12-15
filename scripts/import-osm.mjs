@@ -144,7 +144,10 @@ async function upsert(rows) {
     const res = await fetch(`${url}/rest/v1/baths?on_conflict=id`, {
       method: 'POST',
       headers: {
-        apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json',
+        apikey: key,
+        // Alter service_role-Key (JWT, beginnt mit „eyJ“) zusätzlich als Bearer; neuer Secret-Key (sb_secret_…) nur als apikey
+        ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}),
+        'Content-Type': 'application/json',
         'Content-Profile': 'bahnfrei', // nur ins Schema von Bahnfrei schreiben (Projekt wird geteilt)
         Prefer: 'resolution=merge-duplicates,return=minimal',
       },
