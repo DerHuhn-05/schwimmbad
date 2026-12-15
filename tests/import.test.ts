@@ -28,6 +28,26 @@ describe('OSM-Import', () => {
     expect(CONTINENT.AU).toBe('Ozeanien');
   });
 
+  it('erkennt den Typ am Namen, auch bei water_park und Sportzentrum', () => {
+    expect(classify({ leisure: 'water_park', name: 'Freibad Süd' })).toBe('frei');
+    expect(classify({ leisure: 'water_park', name: 'Schwimmbad Lohr' })).toBe('frei');
+    expect(classify({ leisure: 'water_park', name: 'Aqualand' })).toBe('spass');
+    expect(classify({ leisure: 'sports_centre', sport: 'swimming', name: 'Waldbad Ost' })).toBe('frei');
+    expect(classify({ leisure: 'sports_centre', sport: 'swimming', name: 'Hallenfreibad Nord' })).toBe('hallen');
+    expect(classify({ leisure: 'sports_centre', sport: 'swimming', name: 'Therme Erding' })).toBe('therme');
+    expect(classify({ amenity: 'public_bath', name: 'Stadtbad Mitte' })).toBe('hallen');
+  });
+
+  it('ordnet Sportzentren ohne klare Angabe über ihre Becken ein', () => {
+    const site = toBath(feature('w7', { leisure: 'sports_centre', sport: 'swimming', name: 'Sportpark' }, { type: 'Polygon', coordinates: square(8, 50, 0.003) }), 'DE');
+    expect(site.row.type).toBe('hallen');
+    dedupe([site], [{ center: [8.001, 50.001], indoor: false }, { center: [8.002, 50.002], indoor: false }]);
+    expect(site.row.type).toBe('frei');
+    const hall = toBath(feature('w8', { leisure: 'sports_centre', sport: 'swimming', name: 'Sportpark 2' }, { type: 'Polygon', coordinates: square(9, 50, 0.003) }), 'DE');
+    dedupe([hall], [{ center: [9.001, 50.001], indoor: true }, { center: [9.002, 50.002], indoor: false }]);
+    expect(hall.row.type).toBe('hallen');
+  });
+
   it('übernimmt Flächen, ID und Kontinent aus dem osmium-Export', () => {
     const site = toBath(feature('w1', { leisure: 'sports_centre', sport: 'swimming', name: 'Sportbad' }, { type: 'Polygon', coordinates: square(6.9, 50.9, 0.002) }), 'DE');
     expect(site.row.id).toBe('way/1');

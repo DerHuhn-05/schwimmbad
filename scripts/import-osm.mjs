@@ -40,24 +40,56 @@ export function isOfficialBathingPlace(t) {
 }
 
 /**
- * Ordnet OSM-Tags einem Badtyp zu; null = nicht importieren.
+ * Badtyp aus dem Namen. In OpenStreetMap sind viele deutsche Freibäder als water_park oder als
+ * Sportzentrum ohne Hallen-Angabe eingetragen – der Name ist dort oft das verlässlichste Merkmal.
+ */
+export function typeFromName(name = '') {
+  const n = name.toLowerCase();
+  if (/hallenfreibad|kombibad|kombi-bad/.test(n)) return 'hallen';
+  if (/therme|thermal|thermen|heilbad|kurbad|mineralbad|solebad|\bsole\b|\bspa\b/.test(n)) return 'therme';
+  if (/erlebnisbad|spaßbad|spassbad|freizeitbad|aqua ?park|aqualand|wasserwelt|wasserpark|water ?park|badeparadies|badeland|tropical|aquadrom|rutschen/.test(n)) return 'spass';
+  if (/strandbad|seebad|naturbad|naturfreibad|naturerlebnisbad|badesee|flussbad|moorbad/.test(n)) return 'natur';
+  if (/freibad|waldbad|waldschwimmbad|sommerbad|parkbad|freiluftbad|open[- ]?air|schwimmbad im freien|piscine (en )?plein air|openluchtbad/.test(n)) return 'frei';
+  if (/hallenbad|schwimmhalle|hallenschwimmbad|schwimmzentrum|sportbad|stadtbad|piscine couverte|binnenbad|krytý bazén|kryty basen/.test(n)) return 'hallen';
+  return null;
+}
+
+/**
+ * Ordnet OSM-Tags einem Badtyp zu; null = nicht importieren. `why` sagt, woher der Typ kommt
+ * („name“ ist sicher, „tag“ kann noch über die Becken im Gelände verbessert werden).
  * Nicht dabei: private Becken, Hotelbäder (nur für Gäste) und freie Badestellen an Meer, See oder Fluss.
  * Vereinsbäder (nur für Mitglieder) sind normale Bäder mit Hinweis.
  */
-export function classify(t) {
+export function classifyWhy(t) {
   const access = t.access || '';
   if (access === 'private' || access === 'no' || access === 'customers' || t.tourism === 'hotel') return null;
-  if (t.leisure === 'water_park') return 'spass';
-  if (t.amenity === 'public_bath') return 'therme';
-  if (t.leisure === 'beach_resort' || t.leisure === 'bathing_place' || t.leisure === 'swimming_area') return isOfficialBathingPlace(t) ? 'natur' : null;
-  if (t.leisure === 'sports_centre' && /(^|;)swimming(;|$)/.test(t.sport || '')) return t.indoor === 'no' ? 'frei' : 'hallen';
+  const byName = typeFromName(t.name);
+  if (t.leisure === 'beach_resort' || t.leisure === 'bathing_place' || t.leisure === 'swimming_area') {
+    return isOfficialBathingPlace(t) ? { type: 'natur', why: 'tag' } : null;
+  }
+  if (t.leisure === 'water_park') {
+    if (byName) return { type: byName, why: 'name' };
+    // „Schwimmbad Musterstadt“ als water_park ist in Deutschland fast immer ein Freibad
+    return { type: /schwimmbad|\bbad\b|bad$/i.test(t.name || '') ? 'frei' : 'spass', why: 'tag' };
+  }
+  if (t.amenity === 'public_bath') return { type: byName === 'hallen' || byName === 'frei' ? byName : 'therme', why: byName ? 'name' : 'tag' };
+  if (t.leisure === 'sports_centre' && /(^|;)swimming(;|$)/.test(t.sport || '')) {
+    if (byName) return { type: byName, why: 'name' };
+    if (t.indoor === 'no' || t.location === 'outdoor') return { type: 'frei', why: 'tag' };
+    if (t.indoor === 'yes' || t.building) return { type: 'hallen', why: 'tag' };
+    return { type: 'hallen', why: 'unsicher' }; // wird über die Becken im Gelände entschieden
+  }
   if (t.leisure === 'swimming_pool') {
     if (!t.name) return null; // namenlose Becken auf Grundstücken ausschließen
-    if (t.indoor === 'yes' || t.location === 'indoor') return 'hallen';
-    return access === 'yes' || access === 'public' || access === 'permissive' || access === 'members' ? 'frei' : null;
+    if (byName) return { type: byName, why: 'name' };
+    if (t.indoor === 'yes' || t.location === 'indoor') return { type: 'hallen', why: 'tag' };
+    // Außenbecken nur mit ausdrücklich öffentlichem Zugang (sonst oft Garten- oder Anlagenpools)
+    return access === 'yes' || access === 'public' || access === 'permissive' || access === 'members' ? { type: 'frei', why: 'tag' } : null;
   }
   return null;
 }
+
+export const classify = (t) => classifyWhy(t)?.type ?? null;
 
 function features(t) {
   const f = [];
@@ -92,9 +124,10 @@ const TYPE_IDS = { n: 'node', w: 'way', r: 'relation', a: 'area' };
 /** GeoJSON-Feature von osmium → Zeile für bahnfrei.baths (oder null) */
 export function toBath(feature, cc) {
   const t = feature.properties || {};
-  const type = classify(t);
+  const c = classifyWhy(t);
   const name = t.name || t['name:de'] || t['name:en'];
-  if (!type || !name) return null;
+  if (!c || !name) return null;
+  const type = c.type;
   const g = feature.geometry;
   // Äußere Ringe aller Polygone
   const outers = g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map((p) => p[0]) : [];
@@ -129,12 +162,36 @@ export function toBath(feature, cc) {
     rings: outers,
     center,
     pool: t.leisure === 'swimming_pool',
+    why: c.why,
+    site: t.leisure === 'sports_centre' || t.leisure === 'water_park',
   };
 }
 
-/** Einzelne Becken innerhalb eines Sport- oder Spaßbad-Geländes nicht doppelt zählen. */
-export function dedupe(items) {
+/** Mittelpunkt und Hallen-Angabe eines Beckens (auch namenlos), um Anlagen ohne klare Angabe einzuordnen. */
+export function poolInfo(feature) {
+  const t = feature.properties || {};
+  if (t.leisure !== 'swimming_pool') return null;
+  const g = feature.geometry;
+  const ring = g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates[0][0] : null;
+  const center = ring ? [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length] : g.type === 'Point' ? g.coordinates : null;
+  if (!center) return null;
+  return { center, indoor: t.indoor === 'yes' || t.location === 'indoor' || t.covered === 'yes' };
+}
+
+/**
+ * Einzelne Becken innerhalb eines Sport- oder Spaßbad-Geländes nicht doppelt zählen, und Sportzentren
+ * ohne klare Angabe über ihre Becken einordnen: nur Außenbecken = Freibad, sonst Hallenbad.
+ */
+export function dedupe(items, pools = []) {
   const sites = items.filter((x) => x.rings.length && !x.pool);
+  for (const s of sites) {
+    if (s.why !== 'unsicher') continue;
+    const inside = pools.filter((p) => s.rings.some((r) => inRing(p.center, r)));
+    if (inside.length && inside.every((p) => !p.indoor)) {
+      s.row.type = 'frei';
+      s.why = 'becken';
+    }
+  }
   return items.filter((x) => !x.pool || !sites.some((s) => s.rings.some((r) => inRing(x.center, r))));
 }
 
@@ -170,16 +227,29 @@ async function main() {
     console.error('SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY fehlen (oder --dry-run verwenden).');
     process.exit(1);
   }
-  const items = [];
+  const items = [], pools = [];
   for await (const line of createInterface({ input: createReadStream(file) })) {
     const s = line.replace(/^\x1e/, '').trim(); // osmium setzt vor jede Zeile ein Trennzeichen
     if (!s) continue;
-    const b = toBath(JSON.parse(s), cc);
+    const f = JSON.parse(s);
+    const p = poolInfo(f);
+    if (p) pools.push(p);
+    const b = toBath(f, cc);
     if (b) items.push(b);
   }
-  const rows = dedupe(items).map((x) => x.row);
+  const kept = dedupe(items, pools);
+  const rows = kept.map((x) => x.row);
   const byType = rows.reduce((m, r) => ((m[r.type] = (m[r.type] || 0) + 1), m), {});
   console.log(`${cc}: ${rows.length} Bäder`, byType);
+  if (process.argv.includes('--samples')) {
+    // Prüfmodus: woher kommt der Typ, und Beispielnamen je Typ und Herkunft
+    const groups = {};
+    for (const x of kept) (groups[`${x.row.type} ← ${x.row.osm_tags.leisure || x.row.osm_tags.amenity} (${x.why})`] ||= []).push(x.row.name);
+    for (const [k, names] of Object.entries(groups).sort((a, b) => b[1].length - a[1].length)) {
+      const step = Math.max(1, Math.floor(names.length / 12));
+      console.log(`\n${k}: ${names.length}\n  ` + names.filter((_, i) => i % step === 0).slice(0, 12).join(' | '));
+    }
+  }
   if (!dry) await upsert(rows);
 }
 

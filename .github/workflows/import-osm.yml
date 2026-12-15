@@ -9,6 +9,10 @@ on:
         description: 'Geofabrik-Pfad=Ländercode, durch Leerzeichen getrennt. Zum Testen z. B. nur: europe/germany=DE'
         default: 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES'
         required: true
+      nur_pruefen:
+        description: 'Nur prüfen: zählen und Beispielnamen zeigen, nichts in die Datenbank schreiben'
+        type: boolean
+        default: false
   schedule:
     - cron: '41 3 2 * *' # am 2. jedes Monats aktualisieren
 concurrency: import-osm
@@ -37,7 +41,11 @@ jobs:
               nwr/leisure=sports_centre,swimming_pool,water_park,beach_resort,bathing_place,swimming_area nwr/amenity=public_bath \
               -o filtered.osm.pbf --overwrite
             osmium export filtered.osm.pbf -f geojsonseq --add-unique-id=type_id --geometry-types=point,polygon -o baeder.geojsonseq --overwrite
-            node scripts/import-osm.mjs baeder.geojsonseq "$cc"
+            if [ "${{ inputs.nur_pruefen }}" = "true" ]; then
+              node scripts/import-osm.mjs baeder.geojsonseq "$cc" --dry-run --samples
+            else
+              node scripts/import-osm.mjs baeder.geojsonseq "$cc"
+            fi
             rm -f region.osm.pbf filtered.osm.pbf baeder.geojsonseq
             echo "::endgroup::"
           done
