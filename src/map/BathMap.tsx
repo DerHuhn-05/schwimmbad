@@ -45,44 +45,61 @@ const RATIO = 2;
 
 /**
  * Abzeichen mit dem Symbol des Badtyps, direkt aus den Pfaden des Icon-Sets gezeichnet (kein Bild nötig).
- * Unbesucht: hell mit blauem Symbol; besucht: Beckenblau mit weißem Symbol.
+ * Besucht: beckenblau gefüllt mit weißem Symbol. Noch nicht besucht: nicht gefüllt, Kreis und Symbol grau;
+ * ein schmaler heller Rand unter den Linien hält sie auf jedem Kartenhintergrund lesbar.
  */
-function badgeImage(type: BathType, visited: boolean, c: { bg: string; border: string; fg: string; pool: string }) {
+function badgeImage(type: BathType, visited: boolean, c: { halo: string; grey: string; pool: string }) {
   const S = BADGE * RATIO;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = S;
   const ctx = canvas.getContext('2d')!;
-  ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S / 2 - 3 * RATIO, 0, Math.PI * 2);
-  ctx.fillStyle = visited ? c.pool : c.bg;
-  ctx.fill();
-  ctx.lineWidth = 2.5 * RATIO;
-  ctx.strokeStyle = visited ? '#ffffff' : c.border;
-  ctx.stroke();
-  // Symbol (24er-Raster) auf 26 Punkt in die Mitte
   const icon = 26 * RATIO, k = icon / 24;
-  ctx.save();
-  ctx.translate((S - icon) / 2, (S - icon) / 2);
-  ctx.scale(k, k);
-  ctx.lineWidth = 2;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = visited ? '#ffffff' : c.fg;
   const svg = ICONS[BATH_TYPES[type]?.icon ?? 'pool'];
-  for (const [, tag, attrs] of svg.matchAll(/<(path|circle|rect)\s([^>]*)\/>/g)) {
-    const a = Object.fromEntries([...attrs.matchAll(/([a-z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
-    if (tag === 'path') ctx.stroke(new Path2D(a.d));
-    else if (tag === 'circle') {
-      ctx.beginPath();
-      ctx.arc(+a.cx, +a.cy, +a.r, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.roundRect(+a.x, +a.y, +a.width, +a.height, +(a.rx ?? 0));
-      ctx.stroke();
+  const shapes = [...svg.matchAll(/<(path|circle|rect)\s([^>]*)\/>/g)].map(([, tag, attrs]) => ({
+    tag,
+    a: Object.fromEntries([...attrs.matchAll(/([a-z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]])),
+  }));
+
+  const ring = (width: number, color: string) => {
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S / 2 - 3 * RATIO, 0, Math.PI * 2);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  };
+  const symbol = (width: number, color: string) => {
+    ctx.save();
+    ctx.translate((S - icon) / 2, (S - icon) / 2);
+    ctx.scale(k, k);
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = color;
+    for (const { tag, a } of shapes) {
+      if (tag === 'path') ctx.stroke(new Path2D(a.d));
+      else {
+        ctx.beginPath();
+        if (tag === 'circle') ctx.arc(+a.cx, +a.cy, +a.r, 0, Math.PI * 2);
+        else ctx.roundRect(+a.x, +a.y, +a.width, +a.height, +(a.rx ?? 0));
+        ctx.stroke();
+      }
     }
+    ctx.restore();
+  };
+
+  if (visited) {
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S / 2 - 3 * RATIO, 0, Math.PI * 2);
+    ctx.fillStyle = c.pool;
+    ctx.fill();
+    ring(2.5 * RATIO, '#ffffff');
+    symbol(2, '#ffffff');
+  } else {
+    ring(5 * RATIO, c.halo);
+    ring(2 * RATIO, c.grey);
+    symbol(4.5, c.halo);
+    symbol(2, c.grey);
   }
-  ctx.restore();
   return ctx.getImageData(0, 0, S, S);
 }
 
@@ -139,7 +156,7 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
         paint: { 'text-color': '#ffffff' },
       });
       // Abzeichen je Badtyp, besucht und unbesucht
-      const colors = { bg: surface, border: pool, fg: css('--pool-ink', '#0a62a8'), pool };
+      const colors = { halo: surface, grey: css('--line-strong', '#6f8299'), pool };
       for (const t of Object.keys(BATH_TYPES) as BathType[]) {
         for (const v of [0, 1]) {
           const id = `bath-${t}-${v}`;
