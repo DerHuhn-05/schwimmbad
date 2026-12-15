@@ -6,6 +6,8 @@
 --     Registrierungen mit raw_user_meta_data.app = 'bahnfrei'.
 --   * Der Foto-Bucket heißt "bahnfrei-photos", alle Storage-Policies beginnen mit "bahnfrei_".
 --   * Keine Edge Functions (zela-2027 hat "api").
+-- Meldet der SQL-Editor „relation "profiles" already exists“, ist Bahnfrei schon (teilweise) angelegt:
+-- erst supabase/reset-bahnfrei.sql ausführen, dann diese Datei noch einmal.
 -- Ausführen im Supabase-SQL-Editor – NICHT mit `supabase db push` (die Migrationshistorie
 -- gehört der GitHub-Verbindung von zela-2027). Danach in den API-Einstellungen
 -- "bahnfrei" zu den Exposed schemas hinzufügen.
@@ -357,10 +359,12 @@ create table bahnfrei.suggestions (
   created_at timestamptz not null default now()
 );
 
+-- Konto löschen: Check-ins, Fotos-Einträge, Freundschaften usw. folgen per "on delete cascade".
+-- Die Bilddateien löscht die App vorher über die Speicher-Schnittstelle (Supabase erlaubt kein
+-- direktes Löschen in storage.objects per SQL).
 create or replace function bahnfrei.delete_account() returns void
 language plpgsql security definer set search_path = bahnfrei, auth as $$
 begin
-  delete from storage.objects where bucket_id = 'bahnfrei-photos' and (storage.foldername(name))[1] = auth.uid()::text;
   delete from auth.users where id = auth.uid();
 end $$;
 

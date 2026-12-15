@@ -10,3 +10,7 @@ create table storage.buckets (id text primary key, name text, public boolean);
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
 alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+-- Wie in Supabase: Dateien nur über die Speicher-Schnittstelle löschen, nicht per SQL
+create function storage.protect_delete() returns trigger language plpgsql as $$
+begin raise exception 'Direct deletion from storage tables is not allowed. Use the Storage API instead.'; end $$;
+create trigger protect_objects_delete before delete on storage.objects for each statement execute function storage.protect_delete();

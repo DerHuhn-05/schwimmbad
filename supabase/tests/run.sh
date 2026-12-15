@@ -29,7 +29,19 @@ $P -d $DB -f $MIG
 for f in $ZELA_MIG; do $P -d $DB -f "$f"; done
 echo "   ok"
 
-echo "4) Regeln und Zugriffsrechte"
+echo "4) Aufräumen und neu anlegen (reset-bahnfrei.sql) – zela-Objekte bleiben unverändert"
+fresh
+for f in $ZELA_MIG; do $P -d $DB -f "$f"; done
+before=$(snap)
+$P -d $DB -f $MIG
+$P -d $DB -f supabase/reset-bahnfrei.sql
+[ "$($P -d $DB -At -c "select count(*) from pg_namespace where nspname = 'bahnfrei'")" = "0" ] || { echo "   FEHLER: Schema bahnfrei noch da"; exit 1; }
+[ "$($P -d $DB -At -c "select count(*) from pg_policies where policyname like 'bahnfrei%'")" = "0" ] || { echo "   FEHLER: Speicher-Regeln noch da"; exit 1; }
+$P -d $DB -f $MIG
+after=$(snap)
+[ "$before" = "$after" ] && echo "   ok" || { echo "   FEHLER: Objekte außerhalb von bahnfrei verändert"; exit 1; }
+
+echo "5) Regeln und Zugriffsrechte"
 out=$($P -d $DB -At -f supabase/tests/rules_test.sql 2>&1 | grep -vE '^(SET|GRANT|INSERT|CREATE|UPDATE|DELETE|RESET|ALTER|)$' || true)
 echo "$out" | sed 's/^/   /'
 if echo "$out" | grep -qE 'FAIL|ERROR|^f$|\|f$|^f\|'; then echo "   FEHLER"; exit 1; fi

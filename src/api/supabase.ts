@@ -193,7 +193,11 @@ export class SupabaseApi implements Api {
   }
 
   async deleteAccount() {
-    this.uid();
+    const id = this.uid();
+    // Erst die Bilddateien über die Speicher-Schnittstelle löschen, dann das Konto (löscht den Rest)
+    const photos = (await this.sb.from('photos').select('path').eq('user_id', id)).data ?? [];
+    const paths = (photos as Row[]).map((p) => p.path as string);
+    for (let i = 0; i < paths.length; i += 100) await this.sb.storage.from(BUCKET).remove(paths.slice(i, i + 100));
     must(await this.sb.rpc('delete_account'));
     await this.sb.auth.signOut();
     this.me = null;
