@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { api } from './api';
+import { refreshPush } from './lib/push';
 import { Icon, type IconName } from './components/Icon';
 import { Toast } from './components/ui';
 import { load } from './lib/storage';
@@ -59,8 +61,46 @@ function TabBar() {
   );
 }
 
+/**
+ * Ziel aus einer Push-Mitteilung öffnen: ?open=friends | bath:<id> | checkin:<id>
+ * Kommt beim Start über die Adresse oder bei offener App als Nachricht vom Service Worker.
+ */
+function useOpenFromPush() {
+  const app = useApp();
+  const pending = useRef<string | null>(new URLSearchParams(location.search).get('open'));
+  useEffect(() => {
+    if (pending.current) history.replaceState(null, '', location.pathname);
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === 'open') pending.current = new URL(e.data.url, location.href).searchParams.get('open');
+      app.bump();
+    };
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const v = pending.current;
+    if (!v || !app.user) return;
+    const [k, id] = v.split(':');
+    if (k === 'checkin') {
+      const c = app.checkins.find((x) => x.id === id);
+      if (!c) return; // Check-ins noch nicht geladen: beim nächsten Durchlauf
+      app.setTab('collection');
+      app.setFlow({ k: 'rate', bath: c.bath, existing: c });
+    } else if (k === 'bath' && id) app.push({ kind: 'bath', id });
+    else if (k === 'friends') app.setTab('friends');
+    pending.current = null;
+  }, [app.user, app.checkins, app.version]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 export function App() {
   const app = useApp();
+  useOpenFromPush();
+  // Beim Öffnen: Geräte-Anmeldung auffrischen und fällige Mitteilungen verschicken lassen
+  useEffect(() => {
+    if (!app.user) return;
+    refreshPush();
+    api.flushPush();
+  }, [app.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Standort-Erklärung einmal nach der Anmeldung; „Später“ gilt nur für diese Sitzung
   const [onboarding, setOnboarding] = useState(() => !load(LOCATION_ASKED, false));
   // über den Link „Passwort zurücksetzen“ gekommen (siehe index.html)

@@ -269,6 +269,7 @@ export class SupabaseApi implements Api {
       p_bath_id: bathId, p_lat: pos.lat, p_lng: pos.lon, p_accuracy: accuracy, p_req: r.req, p_opt: r.opt, p_act: r.act,
       p_meters: r.meters || null, p_dur: r.dur || null, p_note: r.note || null, p_feats: r.feats,
     })) as Row;
+    this.flushPush(); // Freunde, die das eingeschaltet haben
     return toCheckIn(must(await this.sb.from('bahnfrei_checkins').select(CHECKIN_COLS).eq('id', row.id).single()) as Row);
   }
 
@@ -336,6 +337,7 @@ export class SupabaseApi implements Api {
     if (!data || data.id === id) throw new Error(`Niemand heißt „${username}“.`);
     const { error } = await this.sb.from('bahnfrei_friendships').insert({ requester: id, addressee: data.id });
     if (error && !/duplicate key/i.test(error.message)) fail(error);
+    this.flushPush();
   }
 
   async respondFriend(userId: string, accept: boolean) {
@@ -344,6 +346,7 @@ export class SupabaseApi implements Api {
     must(accept
       ? await q.update({ status: 'accepted' }).eq('requester', userId).eq('addressee', id)
       : await q.delete().eq('requester', userId).eq('addressee', id));
+    if (accept) this.flushPush();
   }
 
   async feed(): Promise<FeedItem[]> {
@@ -389,11 +392,37 @@ export class SupabaseApi implements Api {
   async suggest(kind: SuggestionKind, bathId: string | null, payload: Record<string, unknown>) {
     this.uid();
     must(await this.sb.from('bahnfrei_suggestions').insert({ kind, bath_id: bathId, payload }));
+    this.flushPush(); // Admins
   }
 
   async acceptedSuggestions() {
     const { count } = await this.sb.from('bahnfrei_suggestions').select('id', { count: 'exact', head: true }).eq('user_id', this.uid()).eq('status', 'accepted');
     return count ?? 0;
+  }
+
+  // ---------- Push-Mitteilungen (Edge Function „bahnfrei-push“, supabase/push.sql) ----------
+
+  async pushKey() {
+    const { data, error } = await this.sb.functions.invoke('bahnfrei-push', { body: { action: 'key' } });
+    if (error || !data?.publicKey) throw new Error('Mitteilungen sind noch nicht eingerichtet (Edge Function „bahnfrei-push“ fehlt).');
+    return data.publicKey as string;
+  }
+
+  async savePushSubscription(sub: PushSubscriptionJSON) {
+    this.uid();
+    must(await this.sb.from('bahnfrei_push_subscriptions').upsert(
+      { endpoint: sub.endpoint, p256dh: sub.keys?.p256dh, auth: sub.keys?.auth },
+      { onConflict: 'endpoint' },
+    ));
+  }
+
+  async removePushSubscription(endpoint: string) {
+    must(await this.sb.from('bahnfrei_push_subscriptions').delete().eq('endpoint', endpoint));
+  }
+
+  /** Fällige Mitteilungen verschicken lassen; bewusst ohne Warten und ohne Fehlermeldung */
+  flushPush() {
+    this.sb.functions.invoke('bahnfrei-push', { body: { action: 'flush' } }).catch(() => {});
   }
 
   async exportData() {

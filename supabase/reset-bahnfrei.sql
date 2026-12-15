@@ -16,6 +16,7 @@ drop schema if exists bahnfrei cascade;
 
 -- Aktueller Stand: public.bahnfrei_* (Tabellen zuerst, dann übrige Funktionen)
 drop table if exists
+  public.bahnfrei_notifications, public.bahnfrei_push_subscriptions,
   public.bahnfrei_photo_reports, public.bahnfrei_photos, public.bahnfrei_reactions, public.bahnfrei_bookmarks,
   public.bahnfrei_suggestions, public.bahnfrei_checkins, public.bahnfrei_friendships, public.bahnfrei_baths,
   public.bahnfrei_profile_settings, public.bahnfrei_profiles

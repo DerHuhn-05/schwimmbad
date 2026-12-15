@@ -5,6 +5,7 @@ import { Avatar, Empty, LargeTitle, MiniStars, Sheet, Spinner, place } from '../
 import { ago } from '../lib/format';
 import { useApp } from '../state/app';
 import { ProfileButton } from './CollectionScreens';
+import { PushHint } from '../components/PushSwitch';
 
 /** Freunde: Anfragen, Neuigkeiten mit Reaktionen, Rangliste nur unter Freunden, Freund finden. */
 export function FriendsScreen() {
@@ -75,6 +76,7 @@ export function FriendsScreen() {
     <main>
       <div className="wrap">
         <LargeTitle title="Freunde" right={<ProfileButton />} />
+        <PushHint />
         {fr.incoming.length > 0 && (
           <div className="section" style={{ marginTop: 0 }}>
             <span className="cap">Anfragen</span>

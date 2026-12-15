@@ -2,16 +2,15 @@ import { useState } from 'react';
 import { BATH_TYPES, MAIN_TYPES, api, type NotifyPrefs } from '../api';
 import { Icon } from '../components/Icon';
 import { Avatar, Chips, Confirm, Page } from '../components/ui';
+import { PushSwitch } from '../components/PushSwitch';
 import { LEGAL } from '../lib/legal';
 import { useApp } from '../state/app';
 
+// Welche Mitteilungen es gibt (supabase/push.sql). Neue Badges zeigt die App direkt beim Check-in.
 const NOTIFY: [keyof NotifyPrefs, string, string][] = [
-  ['req', 'Freundschaftsanfragen', 'In-App und Push, sofort'],
-  ['friend', 'Freund hat eingecheckt', 'Push, sofort'],
-  ['badge', 'Neues Badge', 'In-App'],
-  ['incomplete', 'Bewertung unvollständig', 'Push, einmal nach 2 Stunden'],
-  ['season', 'Freibad-Saisonstart in der Nähe', 'Push, einmal pro Saison'],
-  ['mail', 'Erinnerung nach 6 Tagen ohne Check-in', 'E-Mail'],
+  ['req', 'Freundschaftsanfragen', 'Anfrage bekommen oder angenommen, sofort'],
+  ['friend', 'Freund hat eingecheckt', 'Sofort, für alle deine Freunde'],
+  ['incomplete', 'Bewertung ergänzen', 'Einmal, 2 Stunden nach dem Check-in, wenn noch nichts ergänzt ist'],
 ];
 
 /** Profil & Einstellungen, Datenexport, Abmelden, Konto löschen, Rechtliches. */
@@ -79,6 +78,7 @@ export function ProfilePage() {
         </div>
 
         <span className="cap">Mitteilungen</span>
+        <PushSwitch />
         <div className="list">
           {NOTIFY.map(([k, t, d]) => (
             <label key={k} className="li">
@@ -87,7 +87,7 @@ export function ProfilePage() {
             </label>
           ))}
         </div>
-        <p className="foot" style={{ margin: 0 }}>Push klappt auf dem iPhone nur, wenn Bahnfrei zum Home-Bildschirm hinzugefügt ist. Hinweise, nur weil du in der Nähe eines Bades bist, gibt es bewusst nicht.</p>
+        <p className="foot" style={{ margin: 0 }}>Welche Mitteilungen du bekommst, stellst du hier ein. Hinweise, nur weil du in der Nähe eines Bades bist, gibt es bewusst nicht.</p>
 
 
         <span className="cap">Konto</span>

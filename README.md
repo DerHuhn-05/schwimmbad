@@ -21,6 +21,15 @@ Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027** (und popstop), 
 7. **Bäder importieren:** Actions → „Bäder importieren“ → Run workflow. Zum Testen nur `europe/germany=DE` eintragen. Danach läuft der Import am 2. jedes Monats von selbst.
 8. **Admin werden** (für Vorschläge und gemeldete Fotos): `update bahnfrei_profile_settings set is_admin = true where user_id = (select id from bahnfrei_profiles where username = 'deinname');`
 
+### Push-Mitteilungen einrichten
+
+1. SQL Editor → Inhalt von `supabase/push.sql` → Run (einmal; kann gefahrlos wiederholt werden).
+2. Supabase → Account (oben rechts) → **Access Tokens** → Token erzeugen → in GitHub als Secret `SUPABASE_ACCESS_TOKEN` anlegen.
+3. Actions → „Supabase-Funktion veröffentlichen“ → Run workflow. Das veröffentlicht nur `bahnfrei-push` (zela-2027 hat `api`) und setzt keine Funktions-Secrets.
+4. In der App: Profil → „Mitteilungen auf diesem Gerät“ einschalten. Auf dem iPhone geht das nur in der Home-Bildschirm-App (Safari → Teilen → „Zum Home-Bildschirm“, ab iOS 16.4).
+
+Mitteilungen: Freundschaftsanfrage und -annahme, Freund hat eingecheckt (Standard aus), Erinnerung „Bewertung ergänzen“ 2 Stunden nach dem Check-in (nur wenn noch nichts ergänzt ist), Rückmeldung zu eigenen Vorschlägen, neue Vorschläge an Admins. Die App stößt den Versand nach jeder Aktion an; `.github/workflows/push-flush.yml` verschickt alle 20 Minuten, was fällig ist.
+
 `.github/workflows/keepalive.yml` ruft die Datenbank täglich auf, damit Supabase Free nicht nach 7 Tagen pausiert.
 
 ## Entwickeln
@@ -74,7 +83,8 @@ src/map/            Kartenskin und Kartenkomponente
 src/lib/            Regeln, Statistik & Badges, Formatierung, Bild, Rechtstexte
 src/styles/         Design-Tokens (Bahnfrei) und Komponenten-CSS
 public/             Manifest, Service Worker, Icons, Ländergrenzen (Natural Earth)
-supabase/           schema.sql, Aufräumen (reset-bahnfrei.sql), SQL-Tests
+supabase/           schema.sql, push.sql (Mitteilungen), Aufräumen (reset-bahnfrei.sql), SQL-Tests
+supabase/functions/ bahnfrei-push (Edge Function für Web Push)
 scripts/            OSM-Import
 ```
 
@@ -90,7 +100,7 @@ scripts/            OSM-Import
 
 ## Als Nächstes
 
-1. Push-Mitteilungen (Web Push über eine Supabase Edge Function; Name nicht `api`, den nutzt zela-2027) und die E-Mail nach 6 Tagen
+1. E-Mail-Erinnerung nach 6 Tagen ohne Check-in und Push zum Freibad-Saisonstart
 2. Admin-Bereich für Vorschläge und gemeldete Fotos
 3. Badges „Badegruppe“ und „Saisonstarter/-finisher“
 4. Profil teilen per Link

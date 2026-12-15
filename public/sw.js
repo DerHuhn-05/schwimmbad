@@ -1,6 +1,6 @@
 // Service Worker: Startseite aus dem Netz (neue Versionen kommen sofort an), App-Dateien mit Fingerabdruck
 // im Namen (assets/…-a1b2c3.js) dauerhaft auf dem Gerät, Kartenkacheln und Datenbank immer aus dem Netz.
-const CACHE = 'bahnfrei-v1';
+const CACHE = 'bahnfrei-v2';
 const ASSETS = 'bahnfrei-assets-v1';
 const MAX_ASSETS = 40; // ältere Versionen fliegen raus
 self.addEventListener('install', (e) => {
@@ -44,5 +44,40 @@ self.addEventListener('fetch', (e) => {
         return res;
       })
       .catch(() => caches.match(e.request).then((hit) => hit || caches.match('./index.html'))),
+  );
+});
+
+// Push-Mitteilungen: Titel, Text und Ziel kommen von der Edge Function „bahnfrei-push“
+self.addEventListener('push', (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { title: 'Bahnfrei', body: e.data ? e.data.text() : '' };
+  }
+  e.waitUntil(
+    self.registration.showNotification(d.title || 'Bahnfrei', {
+      body: d.body || '',
+      tag: d.tag,
+      data: { url: d.url || './' },
+      icon: './icons/apple-touch-icon.png',
+      badge: './icons/apple-touch-icon.png',
+    }),
+  );
+});
+
+// Tipp auf die Mitteilung: offene App nach vorne holen und die Stelle öffnen, sonst App neu öffnen
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => c.url.startsWith(self.registration.scope));
+      if (open) {
+        open.postMessage({ type: 'open', url });
+        return open.focus();
+      }
+      return self.clients.openWindow(url);
+    }),
   );
 });

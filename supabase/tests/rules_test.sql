@@ -56,6 +56,13 @@ select note = 'Gut' and bath_id = 'way/1' as edit_guarded from bahnfrei_checkins
 -- Admin kann man sich nicht selbst geben
 update bahnfrei_profile_settings set is_admin = true where user_id = auth.uid();
 select is_admin = false as no_self_admin from bahnfrei_profile_settings;
+reset role;
+set request.jwt.claim.sub = '';
+update bahnfrei_profile_settings set is_admin = true where user_id = '00000000-0000-0000-0000-00000000000a';
+select is_admin as sql_editor_can_make_admin from bahnfrei_profile_settings where user_id = '00000000-0000-0000-0000-00000000000a';
+update bahnfrei_profile_settings set is_admin = false where user_id = '00000000-0000-0000-0000-00000000000a';
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 
 -- Ben sieht Annas Check-in nicht (keine Freunde)
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';

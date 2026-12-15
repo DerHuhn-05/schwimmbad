@@ -391,7 +391,8 @@ create policy settings_update on public.bahnfrei_profile_settings for update to 
 -- Admin-Rechte kann man sich nicht selbst geben.
 create or replace function public.bahnfrei_settings_guard() returns trigger language plpgsql as $$
 begin
-  if coalesce(auth.role(), '') <> 'service_role' then new.is_admin := old.is_admin; end if;
+  -- Aus der App (angemeldete Person) nie; im SQL-Editor und mit dem Service-Schlüssel (keine Person) schon
+  if auth.uid() is not null then new.is_admin := old.is_admin; end if;
   new.user_id := old.user_id;
   return new;
 end $$;

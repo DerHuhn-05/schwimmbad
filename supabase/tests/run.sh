@@ -57,4 +57,18 @@ echo "6) Regeln und Zugriffsrechte"
 out=$($P -d $DB -At -f supabase/tests/rules_test.sql 2>&1 | grep -vE '^(SET|GRANT|INSERT|CREATE|UPDATE|DELETE|RESET|ALTER|)$' || true)
 echo "$out" | sed 's/^/   /'
 if echo "$out" | grep -qE 'FAIL|ERROR|^f$|\|f$|^f\|'; then echo "   FEHLER"; exit 1; fi
+echo "7) Mitteilungen (push.sql), auch mehrfach ausgeführt"
+fresh
+for f in $ZELA_MIG; do $P -d $DB -f "$f"; done
+before=$(snap)
+$P -d $DB -f $MIG
+$P -d $DB -f supabase/push.sql
+$P -d $DB -f supabase/push.sql
+after=$(snap)
+[ "$before" = "$after" ] && echo "   ok: zela-Objekte unverändert" || { echo "   FEHLER: Objekte außerhalb von Bahnfrei verändert"; exit 1; }
+out=$($P -d $DB -At -f supabase/tests/push_test.sql 2>&1 | grep -vE '^(SET|GRANT|INSERT|CREATE|UPDATE|DELETE|RESET|ALTER|)$' || true)
+echo "$out" | sed 's/^/   /'
+if echo "$out" | grep -qE 'ERROR|^f$|\|f$|^f\|'; then echo "   FEHLER"; exit 1; fi
+$P -d $DB -f supabase/reset-bahnfrei.sql
+[ "$($P -d $DB -At -c "select count(*) from pg_class where relname like 'bahnfrei\_%'")" = "0" ] && echo "   ok: Aufräumen entfernt auch die Mitteilungen" || { echo "   FEHLER: Reste nach dem Aufräumen"; exit 1; }
 echo "Alles ok."

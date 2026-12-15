@@ -213,4 +213,10 @@ export interface Api {
   suggest(kind: SuggestionKind, bathId: string | null, payload: Record<string, unknown>): Promise<void>;
   acceptedSuggestions(): Promise<number>;
   exportData(): Promise<unknown>;
+
+  /** Push: öffentlicher Schlüssel, Gerät an- und abmelden, fällige Mitteilungen verschicken lassen */
+  pushKey(): Promise<string>;
+  savePushSubscription(sub: PushSubscriptionJSON): Promise<void>;
+  removePushSubscription(endpoint: string): Promise<void>;
+  flushPush(): void;
 }

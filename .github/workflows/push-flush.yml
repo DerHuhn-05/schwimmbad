@@ -1,0 +1,24 @@
+# Verschickt fällige Push-Mitteilungen, z. B. die Erinnerung 2 Stunden nach einem Check-in.
+# (Alles andere verschickt die App sofort.) Secrets: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
+name: Mitteilungen verschicken
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+concurrency: push-flush
+jobs:
+  flush:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+          KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          code=$(curl -sS -o body.txt -w '%{http_code}' -X POST "$URL/functions/v1/bahnfrei-push" \
+            -H "apikey: $KEY" -H "Content-Type: application/json" -d '{"action":"flush"}')
+          echo "HTTP $code"; cat body.txt; echo
+          case "$code" in
+            200) ;;
+            404) echo "::warning title=Funktion noch nicht veröffentlicht::Workflow „Supabase-Funktion veröffentlichen“ ausführen (README, Push-Mitteilungen)." ;;
+            *) exit 1 ;;
+          esac
