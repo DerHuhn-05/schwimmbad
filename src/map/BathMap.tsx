@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { Bath, Bounds } from '../api';
+import { BATH_TYPES, type Bath, type BathType, type Bounds } from '../api';
+import { ICONS } from '../lib/icons';
 import type { LatLon } from '../lib/geo';
 import { brandStyle, currentTheme, fallbackStyle } from './style';
 
@@ -32,13 +33,60 @@ function bathsGeoJSON(baths: Bath[], visited: Set<string>, selected: string | nu
     type: 'FeatureCollection',
     features: baths.map((b) => ({
       type: 'Feature',
-      properties: { id: b.id, v: visited.has(b.id) ? 1 : 0, sel: b.id === selected ? 1 : 0 },
+      properties: { id: b.id, t: b.type, v: visited.has(b.id) ? 1 : 0, sel: b.id === selected ? 1 : 0 },
       geometry: { type: 'Point', coordinates: [b.lon, b.lat] },
     })),
   };
 }
 
-/** Karte mit Bädern als Pins (besucht = gefüllt), Sammel-Markern mit Zahl und der Fläche des gewählten Bades. */
+/** Größe der Badtyp-Abzeichen auf der Karte (Punkt) und Schärfe (Retina) */
+const BADGE = 44;
+const RATIO = 2;
+
+/**
+ * Abzeichen mit dem Symbol des Badtyps, direkt aus den Pfaden des Icon-Sets gezeichnet (kein Bild nötig).
+ * Unbesucht: hell mit blauem Symbol; besucht: Beckenblau mit weißem Symbol.
+ */
+function badgeImage(type: BathType, visited: boolean, c: { bg: string; border: string; fg: string; pool: string }) {
+  const S = BADGE * RATIO;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 3 * RATIO, 0, Math.PI * 2);
+  ctx.fillStyle = visited ? c.pool : c.bg;
+  ctx.fill();
+  ctx.lineWidth = 2.5 * RATIO;
+  ctx.strokeStyle = visited ? '#ffffff' : c.border;
+  ctx.stroke();
+  // Symbol (24er-Raster) auf 26 Punkt in die Mitte
+  const icon = 26 * RATIO, k = icon / 24;
+  ctx.save();
+  ctx.translate((S - icon) / 2, (S - icon) / 2);
+  ctx.scale(k, k);
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = visited ? '#ffffff' : c.fg;
+  const svg = ICONS[BATH_TYPES[type]?.icon ?? 'pool'];
+  for (const [, tag, attrs] of svg.matchAll(/<(path|circle|rect)\s([^>]*)\/>/g)) {
+    const a = Object.fromEntries([...attrs.matchAll(/([a-z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    if (tag === 'path') ctx.stroke(new Path2D(a.d));
+    else if (tag === 'circle') {
+      ctx.beginPath();
+      ctx.arc(+a.cx, +a.cy, +a.r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(+a.x, +a.y, +a.width, +a.height, +(a.rx ?? 0));
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  return ctx.getImageData(0, 0, S, S);
+}
+
+/** Karte mit Bädern als Badtyp-Abzeichen (besucht = gefüllt), Sammel-Markern mit Zahl und der Fläche des gewählten Bades. */
 export default function BathMap({ baths, visited, selected, shape, me, view, flyTo, onSelect, onMove, zoomRef }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<MLMap | null>(null);
@@ -90,13 +138,23 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
         layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
         paint: { 'text-color': '#ffffff' },
       });
+      // Abzeichen je Badtyp, besucht und unbesucht
+      const colors = { bg: surface, border: pool, fg: css('--pool-ink', '#0a62a8'), pool };
+      for (const t of Object.keys(BATH_TYPES) as BathType[]) {
+        for (const v of [0, 1]) {
+          const id = `bath-${t}-${v}`;
+          if (!m.hasImage(id)) m.addImage(id, badgeImage(t, !!v, colors), { pixelRatio: RATIO });
+        }
+      }
       m.addLayer({
-        id: 'pins', type: 'circle', source: 'baths', filter: ['!', ['has', 'point_count']],
-        paint: {
-          'circle-radius': ['case', ['==', ['get', 'sel'], 1], 11, 8],
-          'circle-color': ['case', ['==', ['get', 'v'], 1], pool, surface],
-          'circle-stroke-color': ['case', ['==', ['get', 'v'], 1], '#ffffff', pool],
-          'circle-stroke-width': 3,
+        id: 'pins', type: 'symbol', source: 'baths', filter: ['!', ['has', 'point_count']],
+        layout: {
+          'icon-image': ['concat', 'bath-', ['get', 't'], '-', ['to-string', ['get', 'v']]],
+          'icon-size': ['case', ['==', ['get', 'sel'], 1], 1.3, 1],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          // ausgewähltes Bad obenauf
+          'symbol-sort-key': ['get', 'sel'],
         },
       });
       ready.current = true;
