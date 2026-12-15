@@ -10,7 +10,7 @@ Gebaut nach dem „Schwimmbad-Check-in-App – Inhalts- & Funktionskonzept“ un
 Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027**, aber vollständig getrennt (eigenes Schema `bahnfrei`, siehe unten). Reihenfolge:
 
 1. **Schema anlegen:** Supabase → SQL Editor → Inhalt von `supabase/schema.sql` einfügen → Run. Nicht `supabase db push` benutzen – die Migrationshistorie gehört der GitHub-Verbindung von zela-2027. Kommt „relation "profiles" already exists“, ist Bahnfrei schon (teilweise) angelegt: erst `supabase/reset-bahnfrei.sql` ausführen (entfernt nur Bahnfrei, nicht zela-2027), dann `schema.sql` noch einmal.
-2. **Schema freigeben:** Im Dashboard unter *Integrations › Data API › Settings* (je nach Version *Project Settings › Data API*) bei **Exposed schemas** `bahnfrei` hinzufügen. Findest du die Einstellung nicht: `supabase/expose_bahnfrei_schema.sql` im SQL Editor ausführen.
+2. **Schema freigeben:** Im Dashboard unter *Integrations › Data API › Settings* (je nach Version *Project Settings › Data API*) bei **Exposed schemas** `bahnfrei` hinzufügen. Vorhandene Einträge (z. B. `public`, `graphql_public`, `popstop`) stehen lassen. `supabase/expose_bahnfrei_schema.sql` hilft nur, wenn die Liste schon per SQL verwaltet wird; sonst bricht es bewusst ab.
 3. **Anmeldung einstellen:** *Authentication › Sign In / Providers*: E-Mail aktiv. *Authentication › URL Configuration*: `https://derhuhn-05.github.io/schwimmbad/` als Redirect URL ergänzen (vorhandene Einträge stehen lassen, gilt fürs ganze Projekt).
 4. **GitHub-Secrets** (Repo → Settings → Secrets and variables → Actions):
    - `VITE_SUPABASE_URL` – Project URL
