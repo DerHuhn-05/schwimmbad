@@ -50,12 +50,12 @@ export function typeFromName(name = '') {
   if (/erlebnisbad|spaßbad|spassbad|freizeitbad|aqua ?park|aqualand|wasserwelt|wasserpark|water ?park|badeparadies|badeland|tropical|aquadrom|rutschen/.test(n)) return 'spass';
   if (/freibad|waldbad|waldschwimmbad|sommerbad|parkbad|freiluftbad|open[- ]?air|schwimmbad im freien|piscine (en )?plein air|openluchtbad/.test(n)) return 'frei';
   if (/therme|thermal|thermen|heilbad|kurbad|mineralbad|solebad|(^|[\s-])sole([\s-]|$)|(^|\s)spa(\s|$)/.test(n)) return 'therme';
-  if (/hallenbad|schwimmhalle|hallenschwimmbad|schwimmzentrum|sportbad|stadtbad|piscine couverte|binnenbad|krytý bazén|kryty basen/.test(n)) return 'hallen';
+  if (/hallenbad|hallenbäd|lehrschwimm|schwimmschule|schwimmhalle|hallenschwimmbad|schwimmzentrum|sportbad|stadtbad|piscine couverte|binnenbad|krytý bazén|kryty basen/.test(n)) return 'hallen';
   return null;
 }
 
 /** Kein Schwimmbad, auch wenn so getaggt: Wakeboard-Anlagen, Kneipp-Becken, Löschteiche … */
-const NOT_A_BATH = /wakepark|wake ?park|wasserski|wakeboard|kneipp|wassertret|löschteich|feuerlösch|planschbecken|spielplatz|minigolf|hamam|hammam|fußbad|fussbad/i;
+const NOT_A_BATH = /wakepark|wake ?park|wasserski|wakeboard|kneipp|wassertret|löschteich|feuerlösch|planschbecken|spielplatz|minigolf|hamam|hammam|fußbad|fussbad|taucheinstieg|tauchbasis|luftbad|inhalatorium|gradierwerk/i;
 
 /**
  * Ordnet OSM-Tags einem Badtyp zu; null = nicht importieren. `why` sagt, woher der Typ kommt
@@ -83,7 +83,7 @@ export function classifyWhy(t) {
     if (/hammam|onsen|foot_bath|sento/.test(bt)) return null;
     if (/lake|river|sea/.test(bt)) return isOfficialBathingPlace(t) ? { type: 'natur', why: 'tag' } : null;
     if (byName) return { type: byName, why: 'name' };
-    return { type: 'therme', why: 'tag' };
+    return { type: /schwimmbad/i.test(t.name || '') ? 'hallen' : 'therme', why: 'tag' };
   }
   if (t.leisure === 'sports_centre' && /(^|;)swimming(;|$)/.test(t.sport || '')) {
     if (byName) return { type: byName, why: 'name' };

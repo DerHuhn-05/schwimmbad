@@ -44,6 +44,11 @@ describe('OSM-Import', () => {
     expect(classify({ amenity: 'public_bath', 'bath:type': 'lake', name: 'Badestelle Nymphensee' })).toBeNull();
     expect(classify({ amenity: 'public_bath', 'bath:type': 'hammam', name: 'Pascha' })).toBeNull();
     expect(classify({ leisure: 'swimming_pool', name: 'Löschteich Kleinmünster', access: 'yes' })).toBeNull();
+    expect(classify({ leisure: 'water_park', name: 'Grafenauer Hallenbädle' })).toBe('hallen');
+    expect(classify({ leisure: 'water_park', name: 'Lehrschwimmbecken Bittenfeld' })).toBe('hallen');
+    expect(classify({ leisure: 'water_park', name: 'Taucheinstieg 1' })).toBeNull();
+    expect(classify({ amenity: 'public_bath', name: 'Luftbad Göggingen' })).toBeNull();
+    expect(classify({ amenity: 'public_bath', name: 'Schwimmbad Winterberg' })).toBe('hallen');
   });
 
   it('ordnet Sportzentren ohne klare Angabe über ihre Becken ein', () => {
