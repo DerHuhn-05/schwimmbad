@@ -3,10 +3,10 @@
 # Das Projekt wird mit zela-2027 geteilt: Es wird nur „bahnfrei-push“ veröffentlicht (zela-2027 hat „api“),
 # und es werden keine Funktions-Secrets gesetzt (die gälten fürs ganze Projekt).
 name: Supabase-Funktion veröffentlichen
+# Alternative ohne Token: im Supabase-Dashboard unter Edge Functions › Deploy a new function › Via Editor
+# den Inhalt von supabase/functions/bahnfrei-push/index.ts einfügen (Name bahnfrei-push, JWT-Prüfung aus).
+# Deshalb nur von Hand starten.
 on:
-  push:
-    branches: [main]
-    paths: ['supabase/functions/bahnfrei-push/**', '.github/workflows/deploy-functions.yml']
   workflow_dispatch:
 permissions:
   contents: read

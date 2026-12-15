@@ -24,8 +24,9 @@ Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027** (und popstop), 
 ### Push-Mitteilungen einrichten
 
 1. SQL Editor → Inhalt von `supabase/push.sql` → Run (einmal; kann gefahrlos wiederholt werden).
-2. Supabase → Account (oben rechts) → **Access Tokens** → Token erzeugen → in GitHub als Secret `SUPABASE_ACCESS_TOKEN` anlegen.
-3. Actions → „Supabase-Funktion veröffentlichen“ → Run workflow. Das veröffentlicht nur `bahnfrei-push` (zela-2027 hat `api`) und setzt keine Funktions-Secrets.
+2. Funktion veröffentlichen – **im Dashboard:** Edge Functions → Deploy a new function → Via Editor, Name `bahnfrei-push`, Inhalt von `supabase/functions/bahnfrei-push/index.ts` einfügen → Deploy; danach in den Einstellungen der Funktion „Verify JWT“ ausschalten. Bei Änderungen am Code dort neu einfügen.
+   **Oder per GitHub:** Secret `SUPABASE_ACCESS_TOKEN` (supabase.com/dashboard/account/tokens) anlegen, dann Actions → „Supabase-Funktion veröffentlichen“ → Run workflow.
+3. Nicht `api` nennen – den Namen nutzt zela-2027. Funktions-Secrets sind nicht nötig.
 4. In der App: Profil → „Mitteilungen auf diesem Gerät“ einschalten. Auf dem iPhone geht das nur in der Home-Bildschirm-App (Safari → Teilen → „Zum Home-Bildschirm“, ab iOS 16.4).
 
 Mitteilungen: Freundschaftsanfrage und -annahme, Freund hat eingecheckt (Standard aus), Erinnerung „Bewertung ergänzen“ 2 Stunden nach dem Check-in (nur wenn noch nichts ergänzt ist), Rückmeldung zu eigenen Vorschlägen, neue Vorschläge an Admins. Die App stößt den Versand nach jeder Aktion an; `.github/workflows/push-flush.yml` verschickt alle 20 Minuten, was fällig ist.
