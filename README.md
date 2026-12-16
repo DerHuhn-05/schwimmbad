@@ -7,7 +7,7 @@ Gebaut nach dem „Schwimmbad-Check-in-App – Inhalts- & Funktionskonzept“ un
 
 ## Einrichten
 
-Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027** (und popstop), aber getrennt: Alles von Bahnfrei beginnt mit `bahnfrei_`, siehe unten. Eine Schema-Freigabe im Dashboard ist nicht nötig. Reihenfolge:
+Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027**, aber getrennt – **nicht** im Projekt von Tresenschicht/popstop (dort entfernt `supabase/remove-bahnfrei.sql` alles von Bahnfrei, siehe „Aus einem falschen Projekt entfernen“). Getrennt heißt: Alles von Bahnfrei beginnt mit `bahnfrei_`, siehe unten. Eine Schema-Freigabe im Dashboard ist nicht nötig. Reihenfolge:
 
 1. **Aufräumen:** Supabase → SQL Editor → Inhalt von `supabase/reset-bahnfrei.sql` → Run. Entfernt nur frühere Bahnfrei-Stände (auch das alte Schema `bahnfrei`), nicht zela-2027 oder popstop. Bei einem ganz neuen Projekt schadet es nicht.
 2. **Datenbank anlegen:** neue Query → Inhalt von `supabase/schema.sql` → Run. Nicht `supabase db push` benutzen – die Migrationshistorie gehört der GitHub-Verbindung von zela-2027.
@@ -20,6 +20,17 @@ Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027** (und popstop), 
 6. **Veröffentlichen:** Actions → „Web-App veröffentlichen“ → Run workflow. Ohne die Secrets bricht der Workflow mit einer klaren Meldung ab.
 7. **Bäder importieren:** Actions → „Bäder importieren“ → Run workflow. Zum Testen nur `europe/germany=DE` eintragen. Danach läuft der Import am 2. jedes Monats von selbst.
 8. **Admin werden** (für Vorschläge und gemeldete Fotos): `update bahnfrei_profile_settings set is_admin = true where user_id = (select id from bahnfrei_profiles where username = 'deinname');`
+
+### Aus einem falschen Projekt entfernen
+
+Wurde Bahnfrei versehentlich in einem anderen Supabase-Projekt eingerichtet (z. B. bei Tresenschicht), dort:
+
+1. **Storage** → Bucket `bahnfrei-photos` → „…“ → *Empty bucket*, dann *Delete bucket* (falls vorhanden).
+2. **SQL Editor** → Inhalt von `supabase/remove-bahnfrei.sql` → Run. Entfernt die über Bahnfrei registrierten Konten (samt dem, was andere Apps per Trigger dafür angelegt haben), alle `bahnfrei_*`-Tabellen und -Funktionen, den Anmelde-Trigger und die Speicher-Regeln. Die letzte Zeile muss überall `0` bzw. `false` zeigen.
+3. **Edge Functions** → `bahnfrei-push` löschen, falls vorhanden – **nicht** `push` oder `pub-review`, die gehören Tresenschicht.
+4. **Authentication › URL Configuration** → die Redirect URL `https://derhuhn-05.github.io/schwimmbad/` entfernen.
+
+`supabase/tests/run.sh` prüft das gegen das Schema von Tresenschicht: nur Bahnfrei verschwindet, Tresenschicht bleibt unverändert.
 
 ### Push-Mitteilungen einrichten
 

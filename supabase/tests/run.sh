@@ -71,4 +71,25 @@ echo "$out" | sed 's/^/   /'
 if echo "$out" | grep -qE 'ERROR|^f$|\|f$|^f\|'; then echo "   FEHLER"; exit 1; fi
 $P -d $DB -f supabase/reset-bahnfrei.sql
 [ "$($P -d $DB -At -c "select count(*) from pg_class where relname like 'bahnfrei\_%'")" = "0" ] && echo "   ok: Aufräumen entfernt auch die Mitteilungen" || { echo "   FEHLER: Reste nach dem Aufräumen"; exit 1; }
+echo "8) Vollständig entfernen (remove-bahnfrei.sql) neben einer App mit eigenem Anmelde-Trigger (Tresenschicht)"
+TRESEN=${TRESEN:-../Tresenschicht}
+if [ -f "$TRESEN/supabase/schema.sql" ]; then
+  fresh
+  $P -d $DB -c "alter table storage.buckets add column if not exists file_size_limit bigint, add column if not exists allowed_mime_types text[]"
+  $P -d $DB -f "$TRESEN/supabase/schema.sql" >/dev/null
+  $P -d $DB -c "insert into auth.users(email, raw_user_meta_data) values ('kneipe@example.org', '{\"username\":\"tresen\",\"first_name\":\"A\",\"last_name\":\"B\",\"birth_date\":\"1990-01-01\",\"city\":\"K\"}')"
+  before=$(snap)
+  $P -d $DB -f $MIG
+  $P -d $DB -f supabase/push.sql
+  $P -d $DB -c "insert into auth.users(email, raw_user_meta_data) values ('bad@example.org', '{\"app\":\"bahnfrei\",\"username\":\"bad\",\"first_name\":\"S\",\"last_name\":\"W\",\"birth_date\":\"2000-01-01\",\"city\":\"X\"}')"
+  $P -d $DB -f supabase/remove-bahnfrei.sql >/dev/null
+  $P -d $DB -f supabase/remove-bahnfrei.sql >/dev/null
+  after=$(snap)
+  [ "$before" = "$after" ] || { echo "   FEHLER: Objekte außerhalb von Bahnfrei verändert"; exit 1; }
+  [ "$($P -d $DB -At -c "select string_agg(email, ',') from auth.users")" = "kneipe@example.org" ] || { echo "   FEHLER: falsche Konten gelöscht"; exit 1; }
+  [ "$($P -d $DB -At -c "select count(*) from public.profiles")" = "1" ] || { echo "   FEHLER: Geister-Profil noch da"; exit 1; }
+  echo "   ok: nur Bahnfrei-Konten und -Objekte entfernt, Tresenschicht unverändert"
+else
+  echo "   übersprungen (TRESEN=… auf einen Tresenschicht-Checkout setzen)"
+fi
 echo "Alles ok."
