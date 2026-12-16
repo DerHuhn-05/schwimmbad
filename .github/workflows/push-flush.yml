@@ -14,6 +14,8 @@ jobs:
           URL: ${{ secrets.VITE_SUPABASE_URL }}
           KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
+          URL=$(printf %s "$URL" | tr -d '[:space:]'); URL=${URL%/}; URL=${URL%/rest/v1}
+          host=${URL#https://}; echo "Projekt: ${host%%.supabase.co}"
           code=$(curl -sS -o body.txt -w '%{http_code}' -X POST "$URL/functions/v1/bahnfrei-push" \
             -H "apikey: $KEY" -H "Content-Type: application/json" -d '{"action":"flush"}')
           echo "HTTP $code"; cat body.txt; echo

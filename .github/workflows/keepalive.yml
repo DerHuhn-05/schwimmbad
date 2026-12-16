@@ -1,5 +1,7 @@
 # Supabase Free pausiert Projekte nach 7 Tagen ohne Aktivität. Ein täglicher Aufruf hält es wach
-# und prüft nebenbei, ob die Datenbank von außen erreichbar ist.
+# und prüft nebenbei, ob die Bahnfrei-Datenbank von außen erreichbar ist.
+# Abschalten: Actions → „Supabase wach halten“ → „…“ → Disable workflow (nur nötig, wenn das
+# Projekt ohnehin regelmäßig benutzt wird, z. B. durch zela-2027).
 # Secrets: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
 name: Supabase wach halten
 on:
@@ -17,11 +19,24 @@ jobs:
           if [ -z "$URL" ] || [ -z "$KEY" ]; then
             echo "::error title=Secrets fehlen::VITE_SUPABASE_URL und VITE_SUPABASE_ANON_KEY anlegen."; exit 1
           fi
-          code=$(curl -sS -o body.txt -w '%{http_code}' "$URL/rest/v1/bahnfrei_baths?select=id&limit=1" -H "apikey: $KEY")
-          echo "HTTP $code"; cat body.txt; echo
+          URL=$(printf %s "$URL" | tr -d '[:space:]'); URL=${URL%/}; URL=${URL%/rest/v1}
+          host=${URL#https://}; echo "Projekt: ${host%%.supabase.co}  (muss zur Kennung in der Dashboard-Adresse passen: supabase.com/dashboard/project/<Kennung>)"
+          # 5xx sind oft vorübergehend (Projekt startet neu, wacht aus der Pause auf) – bis zu 4 Versuche
+          for try in 1 2 3 4; do
+            code=$(curl -sS -m 30 -o body.txt -w '%{http_code}' "$URL/rest/v1/bahnfrei_baths?select=id&limit=1" -H "apikey: $KEY" || echo 000)
+            echo "Versuch $try: HTTP $code"; cat body.txt 2>/dev/null; echo
+            case "$code" in 5*|000) [ $try -lt 4 ] && sleep 60 ;; *) break ;; esac
+          done
           case "$code" in
             200) echo "Datenbank erreichbar." ;;
-            401) echo "::error title=Schlüssel falsch::VITE_SUPABASE_ANON_KEY prüfen (öffentlicher anon-/publishable-Schlüssel)."; exit 1 ;;
-            404) echo "::error title=Tabelle fehlt::supabase/reset-bahnfrei.sql und danach supabase/schema.sql im SQL Editor ausführen."; exit 1 ;;
+            401) echo "::error title=Schlüssel falsch::VITE_SUPABASE_ANON_KEY passt nicht zu diesem Projekt (öffentlicher anon-/publishable-Schlüssel)."; exit 1 ;;
+            404) echo "::error title=Tabelle fehlt::In diesem Projekt gibt es Bahnfrei nicht – supabase/schema.sql im SQL Editor ausführen oder VITE_SUPABASE_URL prüfen."; exit 1 ;;
+            503)
+              if grep -q PGRST002 body.txt; then
+                echo "::error title=Supabase kann das Datenbank-Schema nicht laden::Meist steht unter Project Settings › Data API › Exposed schemas ein Schema, das es nicht mehr gibt. Entfernen, speichern, dann im SQL Editor: notify pgrst, 'reload schema';"
+              else
+                echo "::error title=Supabase nicht verfügbar::Projekt pausiert oder startet neu – im Dashboard prüfen."
+              fi
+              exit 1 ;;
             *) echo "::error title=Supabase antwortet nicht wie erwartet::HTTP $code"; exit 1 ;;
           esac
