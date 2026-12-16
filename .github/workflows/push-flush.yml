@@ -19,6 +19,6 @@ jobs:
           echo "HTTP $code"; cat body.txt; echo
           case "$code" in
             200) ;;
-            404) echo "::warning title=Funktion noch nicht veröffentlicht::Workflow „Supabase-Funktion veröffentlichen“ ausführen (README, Push-Mitteilungen)." ;;
+            404) echo "::warning title=Funktion noch nicht veröffentlicht::Keine Funktion mit dem Namen bahnfrei-push gefunden – im Dashboard unter Edge Functions Namen/URL prüfen (README, Push-Mitteilungen)." ;;
             *) exit 1 ;;
           esac
