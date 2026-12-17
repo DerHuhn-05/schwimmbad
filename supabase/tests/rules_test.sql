@@ -103,9 +103,9 @@ select count(*) = 1 as nearby_ok from bahnfrei_nearby_baths(50.9327, 6.9497);
 select (bahnfrei_nearest_bath(50.95, 6.92)).dist > 0 as nearest_ok;
 select count(*) = 2 as bbox_ok from bahnfrei_baths_in_bbox(6, 50, 7.5, 51.5);
 select sum(cnt) = 2 and count(*) = 1 as overview_country_ok from bahnfrei_bath_overview(6, 50, 7.5, 51.5, 4);
-select sum(cnt) = 2 as overview_mid_ok from bahnfrei_bath_overview(6, 50, 7.5, 51.5, 6.5);
+select sum(cnt) = 2 as overview_mid_ok from bahnfrei_bath_overview(6, 50, 7.5, 51.5, 8);
 select coalesce(sum(cnt), 0) = 0 as overview_type_filter_ok from bahnfrei_bath_overview(6, 50, 7.5, 51.5, 4, array['therme']);
-select not has_function_privilege('anon', 'public.bahnfrei_bath_overview(double precision,double precision,double precision,double precision,double precision,text[])', 'execute') as overview_not_anon;
+select not has_function_privilege('anon', 'public.bahnfrei_bath_overview(double precision,double precision,double precision,double precision,double precision,text[],double precision,double precision)', 'execute') as overview_not_anon;
 select bahnfrei_username_available('ANNA') = false as username_case_insensitive;
 
 -- Ausstattung: ab 3 Personen übernehmen

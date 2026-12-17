@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { LatLon } from '../lib/geo';
+import { COUNTRY_BELOW_ZOOM, GROUP_PX } from '../map/zoom';
 import {
   ApiError,
   type Api, type Bath, type BathDetail, type BathType, type Bounds, type CheckIn, type CheckInRefusal, type FeedItem,
@@ -217,7 +218,11 @@ export class SupabaseApi implements Api {
 
   async bathOverview(b: Bounds, zoom: number, types: BathType[] = []): Promise<GridCell[]> {
     const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
-    const rows = must(await this.sb.rpc('bahnfrei_bath_overview', { w: c(b.west, 180), s: c(b.south, 85), e: c(b.east, 180), n: c(b.north, 85), z: zoom, types: types.length ? types : null })) as Row[];
+    const args = { w: c(b.west, 180), s: c(b.south, 85), e: c(b.east, 180), n: c(b.north, 85), z: zoom, types: types.length ? types : null };
+    let res = await this.sb.rpc('bahnfrei_bath_overview', { ...args, country_below: COUNTRY_BELOW_ZOOM, group_px: GROUP_PX });
+    // Ältere Fassung der Funktion (ohne die beiden Stellschrauben) noch in der Datenbank: ohne sie fragen
+    if (res.error?.code === 'PGRST202') res = await this.sb.rpc('bahnfrei_bath_overview', args);
+    const rows = must(res) as Row[];
     return rows.map((r) => ({ lat: r.lat, lon: r.lng, n: r.cnt, country: r.country, bounds: [r.min_lng, r.min_lat, r.max_lng, r.max_lat] }));
   }
 
