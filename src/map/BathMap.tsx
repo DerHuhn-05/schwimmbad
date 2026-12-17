@@ -52,6 +52,9 @@ function gridGeoJSON(cells: GridCell[]): GeoJSON.FeatureCollection {
   };
 }
 
+/** So nah fliegt die Karte an ein angetipptes Bad heran (Fläche des Bades gut sichtbar) */
+const SELECT_ZOOM = 16;
+
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const css = (v: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || fallback;
 
@@ -245,7 +248,12 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
       const zoom = Math.max((cam?.zoom ?? 0), m.getZoom() + 1);
       m.easeTo({ center: cam?.center ?? (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom, duration: 700 });
     });
-    m.on('click', 'pins', (e) => latest.current.onSelect(e.features![0].properties!.id));
+    m.on('click', 'pins', (e) => {
+      const f = e.features![0];
+      latest.current.onSelect(f.properties!.id);
+      // Nah heranfliegen wie beim Auswählen; etwas über der Mitte, die Bad-Karte unten verdeckt sonst
+      m.flyTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: Math.max(m.getZoom(), SELECT_ZOOM), offset: [0, -70], speed: 1.6, curve: 1.3 });
+    });
     m.on('click', (e) => {
       if (!m.getLayer('pins')) return;
       if (!m.queryRenderedFeatures(e.point, { layers: ['pins', 'clusters', 'grid'] }).length) latest.current.onSelect(null);
