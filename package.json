@@ -12,6 +12,7 @@
     "import:osm": "node scripts/import-osm.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "5.2.8",
     "@supabase/supabase-js": "2.118.0",
     "maplibre-gl": "5.6.0",
     "react": "18.3.1",

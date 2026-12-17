@@ -3,7 +3,7 @@ import { BATH_TYPES, MAIN_TYPES, api, type NotifyPrefs } from '../api';
 import { Icon } from '../components/Icon';
 import { Avatar, Chips, Confirm, Page } from '../components/ui';
 import { PushSwitch } from '../components/PushSwitch';
-import { LEGAL } from '../lib/legal';
+import { legalDoc, legalMissing } from '../lib/legal';
 import { useApp } from '../state/app';
 
 // Welche Mitteilungen es gibt (supabase/push.sql). Neue Badges zeigt die App direkt beim Check-in.
@@ -133,12 +133,12 @@ export function ProfilePage() {
   );
 }
 
-export function LegalPage({ doc, onBack }: { doc: keyof typeof LEGAL; onBack: () => void }) {
-  const d = LEGAL[doc];
+export function LegalPage({ doc, onBack }: { doc: 'impressum' | 'datenschutz' | 'agb'; onBack: () => void }) {
+  const d = legalDoc(doc);
   return (
     <Page onBack={onBack} title={d.title}>
       <div className="col legal" style={{ marginTop: 'var(--space-3)' }}>
-        <span className="pill" style={{ alignSelf: 'flex-start' }}>Entwurf – muss rechtlich geprüft werden</span>
+        {legalMissing() && <span className="pill" style={{ alignSelf: 'flex-start', color: 'var(--lane-ink)' }}>Angaben zum Betreiber fehlen noch</span>}
         <h1 className="title-2">{d.title}</h1>
         {d.sections.map((s, i) => (
           <div key={i}>

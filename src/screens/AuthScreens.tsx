@@ -47,7 +47,7 @@ export function AuthFlow({ onDone }: { onDone: (u: User, isNew: boolean) => void
   const [tos, setTos] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [legal, setLegal] = useState<'agb' | 'datenschutz' | null>(null);
+  const [legal, setLegal] = useState<'agb' | 'datenschutz' | 'impressum' | null>(null);
   const total = INTRO.length + 1;
 
   if (legal) return <LegalPage doc={legal} onBack={() => setLegal(null)} />;
@@ -67,6 +67,7 @@ export function AuthFlow({ onDone }: { onDone: (u: User, isNew: boolean) => void
             {step > 0
               ? <button className="btn btn-plain btn-block pr" onClick={() => setStep(step - 1)}>Zurück</button>
               : <button className="btn btn-plain btn-block pr" onClick={() => setMode('login')}>Ich habe schon ein Konto</button>}
+          <p className="foot legal-links"><button type="button" className="link" onClick={() => setLegal('impressum')}>Impressum</button> · <button type="button" className="link" onClick={() => setLegal('datenschutz')}>Datenschutz</button></p>
           </div>
         </div>
       </div>
@@ -175,6 +176,7 @@ export function AuthFlow({ onDone }: { onDone: (u: User, isNew: boolean) => void
             </>
           )}
           {mode === 'forgot' && <button className="btn btn-plain btn-block pr" onClick={() => go('login')}>Zurück zur Anmeldung</button>}
+          <p className="foot legal-links"><button type="button" className="link" onClick={() => setLegal('impressum')}>Impressum</button> · <button type="button" className="link" onClick={() => setLegal('datenschutz')}>Datenschutz</button></p>
         </div>
       </div>
     </div>

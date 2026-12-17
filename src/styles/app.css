@@ -502,3 +502,5 @@ svg.i.pop{animation:icon-pop 460ms var(--ease-spring)}
 @keyframes rays{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion: reduce){.celebrate-card,.celebrate-medal .medal,.celebrate-medal::before{animation:none}.celebrate-burst{display:none}}
 .celebrate-medal .medal>b{display:none}
+.legal-links{text-align:center;margin:var(--space-2) 0 0}
+.legal-links .link{font-size:inherit}
