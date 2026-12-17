@@ -342,3 +342,63 @@ details.opt[open] summary .chev-d{transform:rotate(180deg)}
   background:color-mix(in srgb,var(--pool) calc(8% + var(--v) * 92%),var(--surface-sunken));transition:transform .15s}
 .heat-cell.on{outline:2px solid var(--ink);outline-offset:1px;transform:scale(1.08)}
 @media (prefers-reduced-motion: reduce){.bar-track i,.heat-cell,.donut-seg{transition:none}}
+
+/* Karten-Skin: Kanten verschmelzen mit der App, Steuerelemente im App-Look */
+.map-skin{position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:
+    linear-gradient(to bottom,color-mix(in srgb,var(--surface) 88%,transparent) 0,color-mix(in srgb,var(--surface) 55%,transparent) 64px,transparent 150px),
+    linear-gradient(to top,color-mix(in srgb,var(--surface) 70%,transparent) 0,transparent 90px),
+    radial-gradient(120% 90% at 50% 45%,transparent 60%,color-mix(in srgb,var(--pool) 10%,transparent) 100%)}
+.maplibregl-canvas{outline:none}
+.maplibregl-ctrl-attrib.maplibregl-compact{background:var(--surface-raised)!important;color:var(--ink-muted);box-shadow:var(--shadow-card);border:1px solid var(--line)}
+.maplibregl-ctrl.maplibregl-ctrl-attrib,.maplibregl-ctrl-attrib a{color:var(--ink-muted)!important}
+.maplibregl-ctrl-bottom-left{bottom:var(--space-3);left:max(8px,env(safe-area-inset-left,0px))}
+.maplibregl-ctrl-attrib.maplibregl-compact-show{max-width:calc(100vw - 96px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .maplibregl-ctrl-attrib-button{filter:invert(1) hue-rotate(180deg)}}
+:root[data-theme="dark"] .maplibregl-ctrl-attrib-button{filter:invert(1) hue-rotate(180deg)}
+.me-dot{border-color:var(--surface-raised);animation:me-pulse 2.4s var(--ease-standard) infinite}
+@keyframes me-pulse{0%{box-shadow:0 0 0 0 rgba(47,164,231,.45)}70%{box-shadow:0 0 0 14px rgba(47,164,231,0)}100%{box-shadow:0 0 0 0 rgba(47,164,231,0)}}
+
+/* Tap: Button füllt sich vom Finger aus */
+.tap-host{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0}
+.tap-fill{position:absolute;border-radius:50%;background:currentColor;opacity:.2;transform:scale(0);animation:fill-in 420ms var(--ease-out-soft) forwards}
+.btn-primary .tap-fill,.btn-secondary .tap-fill,.tab-checkin .tap-fill{background:#ffffff;opacity:.28}
+.tap-fill.out{opacity:0;transition:opacity 340ms var(--ease-standard)}
+@keyframes fill-in{to{transform:scale(1)}}
+.btn>*:not(.tap-host),.chip>*:not(.tap-host),.icon-btn>*:not(.tap-host){position:relative;z-index:1}
+
+/* Icons hüpfen beim Tippen */
+svg.i.pop{animation:icon-pop 460ms var(--ease-spring)}
+.tab svg.i.pop{animation:tab-pop 520ms var(--ease-spring)}
+@keyframes icon-pop{0%{transform:scale(1)}30%{transform:scale(.78) rotate(-8deg)}65%{transform:scale(1.22) rotate(6deg)}100%{transform:scale(1) rotate(0)}}
+@keyframes tab-pop{0%{transform:translateY(0) scale(1)}30%{transform:translateY(2px) scale(.85)}60%{transform:translateY(-5px) scale(1.15)}100%{transform:translateY(0) scale(1)}}
+.tab[aria-current="page"] svg.i{transition:fill-opacity var(--dur-base) var(--ease-standard)}
+.tab-checkin{transition:transform var(--dur-fast) var(--ease-spring),box-shadow var(--dur-fast)}
+.tab-checkin:active{transform:scale(.92)}
+
+/* Pressen für alle Buttons, nicht nur .pr */
+.btn,.icon-btn,.chip,.seg button,.li,.medal,.tab{transition:transform var(--dur-fast) var(--ease-spring),filter var(--dur-fast),background-color var(--dur-fast),border-color var(--dur-fast),box-shadow var(--dur-fast),color var(--dur-fast);-webkit-tap-highlight-color:transparent}
+.btn:active:not(:disabled),.icon-btn:active,.chip:active{transform:scale(.96);transition-duration:var(--dur-press)}
+.medal:active{transform:scale(.94)}
+
+/* Hover nur mit Maus/Trackpad */
+@media (hover:hover) and (pointer:fine){
+  .btn:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px);box-shadow:0 6px 16px rgba(11,27,51,.16)}
+  .btn-plain:hover,.btn-destructive:hover{box-shadow:none;background:var(--surface-sunken)}
+  .icon-btn:hover{transform:translateY(-1px) scale(1.05);color:var(--pool-ink)}
+  .chip:hover{border-color:var(--pool);color:var(--pool-ink)}
+  .seg button:hover:not([aria-selected="true"]){color:var(--ink);background:color-mix(in srgb,var(--surface-raised) 50%,transparent)}
+  .li:hover{background:var(--surface-sunken)}
+  .tab:hover{color:var(--ink)}
+  .tab:hover svg.i{transform:translateY(-2px);transition:transform var(--dur-fast) var(--ease-spring)}
+  .tab-checkin:hover{transform:scale(1.06);box-shadow:0 0 0 4px var(--surface-raised),0 8px 20px rgba(215,32,44,.35)}
+  .medal:hover{transform:translateY(-3px)}
+  .medal:hover .medal-ring{filter:drop-shadow(0 6px 12px rgba(10,110,189,.25))}
+  .card.pr:hover,.li.pr:hover{box-shadow:0 2px 4px rgba(11,27,51,.06),0 10px 28px rgba(11,27,51,.1)}
+  .link:hover{text-decoration:underline}
+}
+@media (prefers-reduced-motion:reduce){
+  .me-dot{animation:none}
+  svg.i.pop,.tab svg.i.pop{animation:none}
+  .btn:hover,.icon-btn:hover,.medal:hover,.tab-checkin:hover,.tab:hover svg.i{transform:none}
+}

@@ -7,6 +7,7 @@ import { NotConfigured, Unavailable } from './screens/NotConfigured';
 import type { User } from './api/types';
 import './styles/tokens.css';
 import './styles/app.css';
+import { installPress } from './lib/press';
 
 const root = createRoot(document.getElementById('root')!);
 const START_TIMEOUT_MS = 12_000;
@@ -33,6 +34,8 @@ function start() {
     () => root.render(<StrictMode><Unavailable key={Date.now()} onRetry={start} /></StrictMode>),
   );
 }
+
+installPress();
 
 if (!configured) {
   // Ohne Supabase-Zugangsdaten gebaut: klar sagen, was fehlt, statt eine Anmeldung vorzutäuschen

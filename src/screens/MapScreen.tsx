@@ -104,6 +104,7 @@ export function MapScreen() {
           zoomRef={zoomRef}
         />
       </Suspense>
+      <div className="map-skin" aria-hidden="true" />
       <div className="map-top">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div className="row" style={{ gap: 'var(--space-3)' }}>

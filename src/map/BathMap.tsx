@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { BATH_TYPES, type Bath, type BathType, type Bounds } from '../api';
 import { ICONS } from '../lib/icons';
 import type { LatLon } from '../lib/geo';
-import { brandStyle, currentTheme, fallbackStyle } from './style';
+import { brandStyle, currentTheme, fallbackStyle, onThemeChange } from './style';
 
 export interface MapView {
   center: [number, number];
@@ -113,17 +113,20 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
   latest.current = { baths, visited, selected, shape, onSelect, onMove };
 
   useEffect(() => {
-    const theme = currentTheme();
+    let theme = currentTheme();
     const m = new maplibregl.Map({
       container: el.current!,
       style: brandStyle(theme),
       center: view.center,
       zoom: view.zoom,
-      attributionControl: { compact: true, customAttribution: '© OpenStreetMap-Mitwirkende' },
+      attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
     });
     m.touchZoomRotate.disableRotation();
+    // Quellenhinweis links unten, eingeklappt – rechts liegen die Kartenknöpfe
+    m.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© OpenStreetMap-Mitwirkende' }), 'bottom-left');
+    m.once('load', () => el.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
     map.current = m;
     if (zoomRef) zoomRef.current = { zoomIn: () => m.zoomIn(), zoomOut: () => m.zoomOut() };
     let fellBack = false;
@@ -133,6 +136,12 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
         fellBack = true;
         m.setStyle(fallbackStyle(theme));
       }
+    });
+    // Hell/Dunkel wechselt: Skin neu laden, Pins und Ebenen baut 'style.load' wieder auf
+    const offTheme = onThemeChange((t) => {
+      theme = t;
+      ready.current = false;
+      m.setStyle(fellBack ? fallbackStyle(t) : brandStyle(t), { diff: false });
     });
     const report = () => {
       const b = m.getBounds();
@@ -148,7 +157,7 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
       m.addSource('baths', { type: 'geojson', data: bathsGeoJSON(bs, vs, sel), cluster: true, clusterRadius: 44, clusterMaxZoom: 12 });
       m.addLayer({
         id: 'clusters', type: 'circle', source: 'baths', filter: ['has', 'point_count'],
-        paint: { 'circle-color': pool, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3, 'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 100, 26] },
+        paint: { 'circle-color': pool, 'circle-stroke-color': surface, 'circle-stroke-width': 3, 'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 100, 26] },
       });
       m.addLayer({
         id: 'cluster-count', type: 'symbol', source: 'baths', filter: ['has', 'point_count'],
@@ -193,6 +202,7 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
     }
     m.on('moveend', report);
     return () => {
+      offTheme();
       m.remove();
       map.current = null;
       ready.current = false;
