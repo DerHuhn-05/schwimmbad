@@ -35,6 +35,11 @@ create table if not exists public.bahnfrei_push_subscriptions (
 
 alter table public.bahnfrei_notifications enable row level security;
 alter table public.bahnfrei_push_subscriptions enable row level security;
+-- Geräte nur bei echten Push-Diensten (Apple, Google, Mozilla, Microsoft) – die Funktion schickt dorthin
+alter table public.bahnfrei_push_subscriptions drop constraint if exists bahnfrei_push_endpoint;
+alter table public.bahnfrei_push_subscriptions add constraint bahnfrei_push_endpoint check (
+  endpoint ~ '^https://([a-z0-9-]+\.)*(push\.apple\.com|googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)/'
+) not valid;
 
 drop policy if exists notifications_own_read on public.bahnfrei_notifications;
 drop policy if exists notifications_own_update on public.bahnfrei_notifications;
@@ -73,6 +78,11 @@ language plpgsql security definer set search_path = public as $$
 declare who text;
 begin
   if tg_op = 'INSERT' and new.status = 'pending' then
+    -- Anfrage zurückziehen und neu stellen: nicht jedes Mal erneut melden
+    if exists (select 1 from bahnfrei_notifications where user_id = new.addressee and kind = 'friend_request'
+               and data ->> 'user_id' = new.requester::text and created_at > now() - interval '1 day') then
+      return new;
+    end if;
     select username into who from bahnfrei_profiles where id = new.requester;
     perform bahnfrei_notify_add(new.addressee, 'friend_request', jsonb_build_object('user_id', new.requester, 'username', who));
   elsif tg_op = 'UPDATE' and old.status = 'pending' and new.status = 'accepted' then

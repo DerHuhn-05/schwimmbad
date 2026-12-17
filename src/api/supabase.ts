@@ -53,6 +53,11 @@ function translate(msg: string): string {
   if (/not_admin/.test(msg)) return 'Das dürfen nur Admins.';
   if (/last_admin/.test(msg)) return 'Es muss mindestens einen Admin geben.';
   if (/already_reviewed/.test(msg)) return 'Diesen Vorschlag hat schon jemand geprüft.';
+  if (/friendship_locked/.test(msg)) return 'Diese Freundschaft lässt sich so nicht ändern.';
+  if (/too_many_suggestions/.test(msg)) return 'Du hast schon 20 offene Vorschläge. Warte, bis ein Admin sie geprüft hat.';
+  if (/suggestion_too_long/.test(msg)) return 'Der Vorschlag ist zu lang.';
+  if (/bahnfrei_checkins_valid/.test(msg)) return 'Diese Bewertung enthält ungültige Angaben. Lade die App neu und versuch es noch einmal.';
+  if (/bahnfrei_push_endpoint/.test(msg)) return 'Mitteilungen werden von diesem Browser nicht unterstützt.';
   if (/no_position/.test(msg)) return 'Zu diesem Bad gibt es keinen Standort. Annehmen geht nicht – lehn den Vorschlag ab.';
   if (/Zeitüberschreitung|timeout|AbortError/i.test(msg)) return 'Der Server antwortet gerade nicht. Prüf deine Verbindung und versuch es noch einmal.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Keine Verbindung. Prüf dein Internet und versuch es noch einmal.';

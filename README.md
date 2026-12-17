@@ -19,7 +19,14 @@ Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027**, aber getrennt 
 5. **GitHub Pages:** Repo → Settings → Pages → Source: **GitHub Actions**.
 6. **Veröffentlichen:** Actions → „Web-App veröffentlichen“ → Run workflow. Ohne die Secrets bricht der Workflow mit einer klaren Meldung ab.
 7. **Bäder importieren:** Actions → „Bäder importieren“ → Run workflow. Zum Testen nur `europe/germany=DE` eintragen. Danach läuft der Import am 2. jedes Monats von selbst.
-**Nachrüsten** (bestehende Installation): `supabase/map-overview.sql` einmal im SQL Editor ausführen – legt nur die Funktion für die Kartenübersicht beim Herauszoomen an. In `schema.sql` ist sie schon enthalten. Ebenso `supabase/admin.sql` (Admin-Bereich: Admins ernennen, Vorschläge annehmen und übernehmen) `supabase/bath-covers.sql` für die Titelbilder und `supabase/dedupe-baths.sql` (doppelte Bäder unter 10 m mit gleichem Namen und Typ zusammenlegen; danach räumt jeder Import automatisch auf, von Hand: Aktion „Doppelte Bäder zusammenlegen“) der Bäder (für alle sichtbar, jeder kann sie ändern).
+
+**Nachrüsten** (bestehende Installation): Diese Dateien je einmal im SQL Editor ausführen, in dieser Reihenfolge. In einer frischen `schema.sql` ist alles schon enthalten, und jede Datei kann gefahrlos mehrfach laufen.
+
+1. `supabase/map-overview.sql`: Kartenübersicht beim Herauszoomen
+2. `supabase/admin.sql`: Admin-Bereich (Admins ernennen, Vorschläge annehmen und übernehmen)
+3. `supabase/bath-covers.sql`: Titelbilder der Bäder (für alle sichtbar, jeder kann sie ändern)
+4. `supabase/dedupe-baths.sql`: doppelte Bäder unter 10 m mit gleichem Namen und Typ zusammenlegen. Danach räumt jeder Import automatisch auf; von Hand über die Aktion „Doppelte Bäder zusammenlegen“.
+5. `supabase/hardening.sql`: Absicherung (Freundschaften nicht umschreibbar, nur gültige Bewertungen, Vorschläge begrenzt, Admins können Bäder nicht löschen, nur JPEG bis 5 MB, Push nur an echte Push-Dienste). Am Ende zeigt sie eine Kontrollzeile, in der alles `true` sein sollte.
 
 8. **Ersten Admin festlegen** (danach ernennt ein Admin weitere direkt in der App unter Profil › Admin-Bereich): `update bahnfrei_profile_settings set is_admin = true where user_id = (select id from bahnfrei_profiles where username = 'deinname');`
 

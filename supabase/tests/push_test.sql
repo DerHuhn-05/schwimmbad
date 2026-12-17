@@ -61,9 +61,27 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select data ->> 'bath_name' = 'Agrippabad' as anna_got_accepted_suggestion from bahnfrei_notifications where kind = 'suggestion_accepted';
 
 -- Geräte: nur eigene
-insert into bahnfrei_push_subscriptions (endpoint, p256dh, auth) values ('https://push.example/a', 'k', 'a');
+insert into bahnfrei_push_subscriptions (endpoint, p256dh, auth) values ('https://web.push.apple.com/a', 'k', 'a');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
 select count(*) = 0 as ben_sees_no_foreign_devices from bahnfrei_push_subscriptions;
 set role anon;
 select pg_temp_check.ok from (select not has_table_privilege('anon', 'public.bahnfrei_push_subscriptions', 'select') as ok) pg_temp_check;
 reset role;
+
+-- Absicherung: Geräte nur bei echten Push-Diensten; zurückgezogene Anfrage nicht erneut melden
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+do $$ begin
+  insert into bahnfrei_push_subscriptions (endpoint, p256dh, auth) values ('https://evil.example/x', 'k', 'a');
+  raise exception 'FAIL: fremder Server angenommen';
+exception when check_violation then null; end $$;
+select 'ok push_endpoint_checked';
+reset role;
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000c1', 'c1@x', '{"app":"bahnfrei","username":"cora"}');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+insert into bahnfrei_friendships (requester, addressee) values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1');
+delete from bahnfrei_friendships where addressee = '00000000-0000-0000-0000-0000000000c1';
+insert into bahnfrei_friendships (requester, addressee) values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1');
+reset role;
+select count(*) = 1 as repeated_request_notified_once from bahnfrei_notifications where user_id = '00000000-0000-0000-0000-0000000000c1' and kind = 'friend_request';

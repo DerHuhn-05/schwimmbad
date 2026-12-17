@@ -1,6 +1,7 @@
 -- Prüft die Check-in-Regeln und Zugriffsregeln. Ausführen nach supabase_stub.sql und der Migration.
 \set ON_ERROR_STOP 1
 set search_path = public, extensions;
+\set R '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}'
 grant select, insert, delete on storage.objects to authenticated;
 
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -163,7 +164,7 @@ insert into bahnfrei_baths (id, name, type, city, country_code, continent, geom)
  ('node/92', 'Agrippabad', 'frei', 'Köln', 'DE', 'Europa', ST_SetSRID(ST_MakePoint(6.94973, 50.93271), 4326)),
  ('node/93', 'Agrippabad', 'hallen', 'Köln', 'DE', 'Europa', ST_SetSRID(ST_MakePoint(6.95040, 50.93500), 4326)),
  ('node/94', 'Agrippa-Treff', 'hallen', 'Köln', 'DE', 'Europa', ST_SetSRID(ST_MakePoint(6.94971, 50.93269), 4326));
-insert into bahnfrei_checkins (user_id, bath_id, req, created_at) values ('00000000-0000-0000-0000-00000000000a', 'node/91', '{}', now() - interval '30 days');
+insert into bahnfrei_checkins (user_id, bath_id, req, created_at) values ('00000000-0000-0000-0000-00000000000a', 'node/91', :'R', now() - interval '30 days');
 insert into bahnfrei_bookmarks (user_id, bath_id) values ('00000000-0000-0000-0000-00000000000b', 'node/91');
 select array_agg(dup_id || '>' || keep_id) = '{node/91>way/1}' as dup_found from bahnfrei_duplicate_baths() where dup_id like 'node/9%';
 select bahnfrei_merge_duplicate_baths() = 1 as dup_merged;
@@ -177,15 +178,15 @@ set role authenticated;
 -- Ausstattung: ab 3 Personen übernehmen
 reset role;
 insert into bahnfrei_checkins (user_id, bath_id, req, feats, created_at) values
- ('00000000-0000-0000-0000-00000000000a', 'way/2', '{}', '{Rutsche}', now() - interval '2 days'),
- ('00000000-0000-0000-0000-00000000000b', 'way/2', '{}', '{Rutsche}', now() - interval '2 days');
+ ('00000000-0000-0000-0000-00000000000a', 'way/2', :'R', '{Rutsche}', now() - interval '2 days'),
+ ('00000000-0000-0000-0000-00000000000b', 'way/2', :'R', '{Rutsche}', now() - interval '2 days');
 select not ('Rutsche' = any(features)) as two_not_enough from bahnfrei_baths where id = 'way/2';
-insert into bahnfrei_checkins (user_id, bath_id, req, feats, created_at) values ('00000000-0000-0000-0000-00000000000c', 'way/2', '{}', '{Rutsche}', now() - interval '2 days');
+insert into bahnfrei_checkins (user_id, bath_id, req, feats, created_at) values ('00000000-0000-0000-0000-00000000000c', 'way/2', :'R', '{Rutsche}', now() - interval '2 days');
 select 'Rutsche' = any(features) as three_confirm from bahnfrei_baths where id = 'way/2';
 
 -- Unplausibler Sprung: Köln → Sydney in einer Stunde wird markiert
 delete from bahnfrei_checkins where user_id = '00000000-0000-0000-0000-00000000000c';
-insert into bahnfrei_checkins (user_id, bath_id, req, created_at) values ('00000000-0000-0000-0000-00000000000c', 'way/1', '{}', now() - interval '1 hour');
+insert into bahnfrei_checkins (user_id, bath_id, req, created_at) values ('00000000-0000-0000-0000-00000000000c', 'way/1', :'R', now() - interval '1 hour');
 set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select (bahnfrei_check_in('node/3', -33.895, 151.274, 20, '{"overall":5,"clean":5,"temp":"frisch","crowd":"leer"}')).suspicious as jump_flagged;
@@ -199,3 +200,37 @@ select count(*) = 0 as account_gone from bahnfrei_checkins where user_id = '0000
 select not exists (select 1 from public.bahnfrei_profiles where id = '00000000-0000-0000-0000-0000000000ff') as other_app_signup_ignored;
 select count(*) = 0 as nothing_in_public from information_schema.tables
   where table_schema = 'public' and table_name in ('profiles', 'baths', 'checkins', 'photos', 'friendships', 'reactions', 'bookmarks', 'suggestions');
+
+-- Absicherung: neue Personen d, e, m (Angreifer)
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-0000000000d1', 'd@x', '{"app":"bahnfrei","username":"dora"}'),
+ ('00000000-0000-0000-0000-0000000000e1', 'e@x', '{"app":"bahnfrei","username":"emil"}'),
+ ('00000000-0000-0000-0000-0000000000f1', 'm@x', '{"app":"bahnfrei","username":"mallory"}');
+insert into bahnfrei_friendships (requester, addressee, status) values
+ ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000e1', 'accepted'),
+ ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000f1', 'pending');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000f1';
+-- Mallory hat eine Anfrage von Emil und versucht, sie auf Dora umzuschreiben
+select pg_temp.expect_error($$update bahnfrei_friendships set requester = '00000000-0000-0000-0000-0000000000d1', status = 'accepted' where addressee = '00000000-0000-0000-0000-0000000000f1'$$, 'friendship_locked');
+select not bahnfrei_are_friends('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000e1') as foreign_friendship_hidden;
+update bahnfrei_friendships set status = 'accepted' where addressee = '00000000-0000-0000-0000-0000000000f1';
+select bahnfrei_are_friends('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000f1') as own_friendship_visible;
+-- Ungültige Bewertungen
+select pg_temp.expect_error($$select bahnfrei_check_in('way/1', 50.9327, 6.9497, 20, '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}', '{"Preis-Leistung":"abc"}')$$, 'bahnfrei_checkins_valid');
+select pg_temp.expect_error($$select bahnfrei_check_in('way/1', 50.9327, 6.9497, 20, '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}', '{}', '{}', null, null, null, '{"<script>"}')$$, 'bahnfrei_checkins_valid');
+select (bahnfrei_check_in('way/1', 50.9327, 6.9497, 20, '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}', '{"Preis-Leistung":3}', '{Sauna}', null, null, null, '{Rutsche}')).id is not null as valid_checkin_ok;
+select pg_temp.expect_error($$update bahnfrei_checkins set req = req || '{"overall":99}' where user_id = auth.uid()$$, 'bahnfrei_checkins_valid');
+-- Vorschläge: höchstens 20 offene
+insert into bahnfrei_suggestions (kind, bath_id, payload) select 'change', 'way/1', '{}' from generate_series(1, 20);
+select pg_temp.expect_error($$insert into bahnfrei_suggestions (kind, bath_id) values ('change', 'way/1')$$, 'too_many_suggestions');
+reset role;
+reset request.jwt.claim.sub;
+-- Admin darf Bäder ändern, nicht löschen
+update bahnfrei_profile_settings set is_admin = true where user_id = '00000000-0000-0000-0000-0000000000d1';
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+with u as (update bahnfrei_baths set city = 'Köln-Innenstadt' where id = 'way/1' returning 1) select count(*) = 1 as admin_can_edit from u;
+with d as (delete from bahnfrei_baths where id = 'way/1' returning 1) select count(*) = 0 as admin_cannot_delete from d;
+reset role;
+select file_size_limit = 5242880 and allowed_mime_types = '{image/jpeg}' as bucket_limited from storage.buckets where id = 'bahnfrei-photos';
