@@ -67,4 +67,10 @@ jobs:
           q "Wer war hier" bahnfrei_checkins 'user_id, profiles:bahnfrei_profiles!bahnfrei_checkins_user_id_fkey(id, username)' 200
           q "Eigene Check-ins" bahnfrei_checkins 'id, created_at, req, opt, act, meters, dur, note, feats, first_in_bath, baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path)' 200
           q "Personensuche" bahnfrei_profiles 'id, username' 200
+          for z in 4 7 9.5; do
+            code=$(curl -s -o out.txt -w '%{http_code}' -X POST http://localhost:3000/rpc/bahnfrei_bath_overview -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "{\"w\":5,\"s\":47,\"e\":15,\"n\":55,\"z\":$z}")
+            if [ "$code" = 200 ]; then echo "ok   Übersicht z=$z (HTTP 200)"; else echo "::error title=Übersicht z=$z::HTTP $code: $(head -c 400 out.txt)"; fail=1; fi
+          done
+          code=$(curl -s -o out.txt -w '%{http_code}' -X POST "http://localhost:3000/rpc/bahnfrei_baths_in_bbox?offset=1000&limit=1000" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"w":5,"s":47,"e":15,"n":55}')
+          if [ "$code" = 200 ]; then echo "ok   Bäder im Ausschnitt, Seite 2 (HTTP 200)"; else echo "::error title=Bäder Seite 2::HTTP $code: $(head -c 400 out.txt)"; fail=1; fi
           exit $fail

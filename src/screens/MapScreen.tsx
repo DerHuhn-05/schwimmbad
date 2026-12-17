@@ -6,6 +6,7 @@ import { fmtDist } from '../lib/format';
 import { distanceM } from '../lib/geo';
 import { load, save } from '../lib/storage';
 import type { MapView } from '../map/BathMap';
+import { UNCLUSTER_ZOOM } from '../map/zoom';
 import { useApp } from '../state/app';
 
 // Die Kartenbibliothek ist groß: erst laden, wenn die Karte gebraucht wird
@@ -13,8 +14,8 @@ const BathMap = lazy(() => import('../map/BathMap'));
 
 const VIEW = 'bahnfrei-map-view';
 const FILTERS = 'bahnfrei-map-filters';
-/** Unterhalb dieser Zoomstufe statt einzelner Pins die Übersicht: je Land bzw. Gruppen je Land */
-const MIN_ZOOM_ALL = 7;
+/** Unterhalb dieser Zoomstufe statt einzelner Pins die Übersicht vom Server: je Land bzw. Gruppen */
+const MIN_ZOOM_ALL = UNCLUSTER_ZOOM;
 /** Zoom in halben Stufen an den Server, damit die Gruppen beim Zoomen nicht ständig springen */
 const overviewZoom = (zoom: number) => Math.floor(zoom * 2) / 2;
 

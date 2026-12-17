@@ -205,7 +205,13 @@ export class SupabaseApi implements Api {
   // ---------- Bäder ----------
 
   async bathsInBounds(b: Bounds) {
-    const rows = must(await this.sb.rpc('bahnfrei_baths_in_bbox', { w: b.west, s: b.south, e: b.east, n: b.north })) as Row[];
+    // Supabase liefert höchstens 1000 Zeilen je Abfrage: seitenweise holen, bis zu 3000 Bäder
+    const rows: Row[] = [];
+    for (let from = 0; from < 3000; from += 1000) {
+      const page = must(await this.sb.rpc('bahnfrei_baths_in_bbox', { w: b.west, s: b.south, e: b.east, n: b.north }).range(from, from + 999)) as Row[];
+      rows.push(...page);
+      if (page.length < 1000) break;
+    }
     return rows.map(toBath);
   }
 

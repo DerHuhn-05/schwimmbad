@@ -5,6 +5,7 @@ import { BATH_TYPES, type Bath, type BathType, type Bounds, type GridCell } from
 import { ICONS } from '../lib/icons';
 import type { LatLon } from '../lib/geo';
 import { brandStyle, currentTheme, fallbackStyle, onThemeChange } from './style';
+import { UNCLUSTER_ZOOM } from './zoom';
 
 export interface MapView {
   center: [number, number];
@@ -50,9 +51,6 @@ function gridGeoJSON(cells: GridCell[]): GeoJSON.FeatureCollection {
     })),
   };
 }
-
-/** Ab dieser Zoomstufe jedes Bad einzeln, keine Sammelkreise mehr */
-export const UNCLUSTER_ZOOM = 10;
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const css = (v: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || fallback;
