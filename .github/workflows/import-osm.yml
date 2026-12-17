@@ -7,7 +7,7 @@ on:
     inputs:
       regionen:
         description: 'Geofabrik-Pfad=Ländercode, durch Leerzeichen getrennt. Zum Testen z. B. nur: europe/germany=DE'
-        default: 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES europe/united-kingdom=GB europe/slovenia=SI europe/croatia=HR europe/bosnia-herzegovina=BA europe/serbia=RS europe/montenegro=ME europe/kosovo=XK europe/macedonia=MK europe/albania=AL europe/greece=GR europe/bulgaria=BG europe/romania=RO europe/turkey=TR'
+        default: 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES europe/united-kingdom=GB europe/slovenia=SI europe/croatia=HR europe/bosnia-herzegovina=BA europe/serbia=RS europe/montenegro=ME europe/kosovo=XK europe/macedonia=MK europe/albania=AL europe/greece=GR europe/bulgaria=BG europe/romania=RO europe/turkey=TR europe/portugal=PT'
         required: true
       nur_pruefen:
         description: 'Nur prüfen: zählen und Beispielnamen zeigen, nichts in die Datenbank schreiben'
@@ -24,7 +24,7 @@ jobs:
     steps:
       - id: p
         env:
-          REGIONEN: ${{ inputs.regionen || 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES europe/united-kingdom=GB europe/slovenia=SI europe/croatia=HR europe/bosnia-herzegovina=BA europe/serbia=RS europe/montenegro=ME europe/kosovo=XK europe/macedonia=MK europe/albania=AL europe/greece=GR europe/bulgaria=BG europe/romania=RO europe/turkey=TR' }}
+          REGIONEN: ${{ inputs.regionen || 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES europe/united-kingdom=GB europe/slovenia=SI europe/croatia=HR europe/bosnia-herzegovina=BA europe/serbia=RS europe/montenegro=ME europe/kosovo=XK europe/macedonia=MK europe/albania=AL europe/greece=GR europe/bulgaria=BG europe/romania=RO europe/turkey=TR europe/portugal=PT' }}
         run: echo "regionen=$(printf '%s\n' $REGIONEN | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
   import:
     needs: plan

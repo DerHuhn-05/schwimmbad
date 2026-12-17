@@ -5,7 +5,7 @@ import { BATH_TYPES, type Bath, type BathType, type Bounds, type GridCell } from
 import { ICONS } from '../lib/icons';
 import type { LatLon } from '../lib/geo';
 import { brandStyle, currentTheme, fallbackStyle, onThemeChange } from './style';
-import { UNCLUSTER_ZOOM } from './zoom';
+import { CLUSTER_MAX_ZOOM, CLUSTER_PX, SERVER_BELOW_ZOOM } from './zoom';
 
 export interface MapView {
   center: [number, number];
@@ -157,11 +157,14 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
       pitchWithRotate: false,
     });
     m.touchZoomRotate.disableRotation();
+    // Langsamer zoomen: Mausrad/Trackpad brauchen etwa doppelt so viel Bewegung je Stufe
+    m.scrollZoom.setWheelZoomRate(1 / 900);
+    m.scrollZoom.setZoomRate(1 / 200);
     // Quellenhinweis links unten, eingeklappt – rechts liegen die Kartenknöpfe
     m.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© OpenStreetMap-Mitwirkende' }), 'bottom-left');
     m.once('load', () => el.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
     map.current = m;
-    if (zoomRef) zoomRef.current = { zoomIn: () => m.zoomIn(), zoomOut: () => m.zoomOut() };
+    if (zoomRef) zoomRef.current = { zoomIn: () => m.zoomTo(m.getZoom() + 0.5), zoomOut: () => m.zoomTo(m.getZoom() - 0.5) };
     let fellBack = false;
     m.on('error', () => {
       // Kacheln nicht erreichbar: einfarbige Karte, Pins bleiben nutzbar
@@ -219,7 +222,7 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
         },
         paint: { 'text-color': css('--ink', '#0b1b33'), 'text-halo-color': surface, 'text-halo-width': 1.6 },
       });
-      m.addSource('baths', { type: 'geojson', data: bathsGeoJSON(bs, vs, sel), cluster: true, clusterRadius: 44, clusterMaxZoom: UNCLUSTER_ZOOM - 1 });
+      m.addSource('baths', { type: 'geojson', data: bathsGeoJSON(bs, vs, sel), cluster: true, clusterRadius: CLUSTER_PX, clusterMaxZoom: CLUSTER_MAX_ZOOM });
       m.addLayer({
         id: 'clusters', type: 'circle', source: 'baths', filter: ['has', 'point_count'],
         paint: { 'circle-color': pool, 'circle-stroke-color': surface, 'circle-stroke-width': 3, 'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 100, 26] },
@@ -244,7 +247,7 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
         layout: {
           'icon-image': ['concat', 'bath-', ['get', 't'], '-', ['to-string', ['get', 'v']]],
           // weiter draußen etwas kleiner, damit die einzelnen Bäder nicht ineinanderlaufen
-          'icon-size': ['interpolate', ['linear'], ['zoom'], UNCLUSTER_ZOOM - 1, ['case', ['==', ['get', 'sel'], 1], 1.05, 0.72], 13, ['case', ['==', ['get', 'sel'], 1], 1.3, 1]],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], SERVER_BELOW_ZOOM, ['case', ['==', ['get', 'sel'], 1], 1.05, 0.72], 13, ['case', ['==', ['get', 'sel'], 1], 1.3, 1]],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
           // ausgewähltes Bad obenauf
@@ -282,6 +285,12 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
       m.on('mouseleave', l, () => (m.getCanvas().style.cursor = ''));
     }
     m.on('moveend', report);
+    // Herauszoomen hebt die Auswahl auf (Hineinfliegen beim Antippen zoomt nur hinein)
+    let zoomStart = m.getZoom();
+    m.on('zoomstart', () => (zoomStart = m.getZoom()));
+    m.on('zoomend', () => {
+      if (latest.current.selected && m.getZoom() < zoomStart - 0.25) latest.current.onSelect(null);
+    });
     return () => {
       offTheme();
       m.remove();
