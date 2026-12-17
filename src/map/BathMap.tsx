@@ -28,10 +28,26 @@ interface Props {
 }
 
 const short = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace('.', ',')}k` : String(n));
+let regionNames: Intl.DisplayNames | null = null;
+const countryName = (cc: string) => {
+  try {
+    regionNames ??= new Intl.DisplayNames(['de'], { type: 'region' });
+    return (cc && cc !== '?' && regionNames.of(cc)) || '';
+  } catch {
+    return cc;
+  }
+};
 function gridGeoJSON(cells: GridCell[]): GeoJSON.FeatureCollection {
+  // Ein Kreis je Land: Ländername darunter. Mehrere Gruppen je Land: nur die Zahl.
+  const perCountry = new Map<string, number>();
+  for (const c of cells) perCountry.set(c.country, (perCountry.get(c.country) ?? 0) + 1);
   return {
     type: 'FeatureCollection',
-    features: cells.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { n: c.n, label: short(c.n) } })),
+    features: cells.map((c) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
+      properties: { n: c.n, label: short(c.n), name: perCountry.get(c.country) === 1 ? countryName(c.country) : '', b: JSON.stringify(c.bounds) },
+    })),
   };
 }
 
@@ -166,13 +182,19 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
       m.addLayer({ id: 'shape-line', type: 'line', source: 'shape', paint: { 'line-color': bright, 'line-width': 2 } });
       // Übersicht: weich leuchtende Zahlenkreise, unter den eigenen Pins
       m.addSource('grid', { type: 'geojson', data: gridGeoJSON(latest.current.grid) });
-      const r: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 13, 10, 20, 40, 30, 120, 40];
+      // Größe wächst mit der Zahl, aber nur bis 30 px – große Länder sollen nicht zusammenwachsen
+      const r: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 14, 10, 19, 30, 24, 70, 30];
       m.addLayer({ id: 'grid-halo', type: 'circle', source: 'grid', paint: { 'circle-color': bright, 'circle-opacity': 0.22, 'circle-radius': ['+', r, 7], 'circle-blur': 0.4 } });
       m.addLayer({ id: 'grid', type: 'circle', source: 'grid', paint: { 'circle-color': pool, 'circle-stroke-color': surface, 'circle-stroke-width': 2.5, 'circle-radius': r } });
       m.addLayer({
         id: 'grid-count', type: 'symbol', source: 'grid',
         layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['get', 'n'], 1, 12, 1000, 14], 'text-allow-overlap': true },
         paint: { 'text-color': '#ffffff' },
+      });
+      m.addLayer({
+        id: 'grid-name', type: 'symbol', source: 'grid', filter: ['!=', ['get', 'name'], ''],
+        layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-offset': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, ['literal', [0, 1.4]], 70, ['literal', [0, 2.7]]], 'text-anchor': 'top', 'text-allow-overlap': false, 'text-optional': true },
+        paint: { 'text-color': css('--ink', '#0b1b33'), 'text-halo-color': surface, 'text-halo-width': 1.6 },
       });
       m.addSource('baths', { type: 'geojson', data: bathsGeoJSON(bs, vs, sel), cluster: true, clusterRadius: 44, clusterMaxZoom: 12 });
       m.addLayer({
@@ -212,8 +234,12 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
       m.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: z + 0.5 });
     });
     m.on('click', 'grid', (e) => {
+      // Auf das Gebiet der Gruppe zoomen, mindestens aber eine Stufe tiefer
       const f = e.features![0];
-      m.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: Math.max(m.getZoom() + 2.5, 7.2) });
+      const [w, s, e2, n] = JSON.parse(f.properties!.b) as [number, number, number, number];
+      const cam = m.cameraForBounds([[w, s], [e2, n]], { padding: 60 });
+      const zoom = Math.max((cam?.zoom ?? 0), m.getZoom() + 1);
+      m.easeTo({ center: cam?.center ?? (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom, duration: 700 });
     });
     m.on('click', 'pins', (e) => latest.current.onSelect(e.features![0].properties!.id));
     m.on('click', (e) => {

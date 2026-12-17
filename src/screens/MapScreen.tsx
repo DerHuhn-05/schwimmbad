@@ -13,10 +13,10 @@ const BathMap = lazy(() => import('../map/BathMap'));
 
 const VIEW = 'bahnfrei-map-view';
 const FILTERS = 'bahnfrei-map-filters';
-/** Unterhalb dieser Zoomstufe statt einzelner Pins die Übersicht (Bäder je Rasterzelle gezählt) */
+/** Unterhalb dieser Zoomstufe statt einzelner Pins die Übersicht: je Land bzw. Gruppen je Land */
 const MIN_ZOOM_ALL = 7;
-/** Rastergröße in Grad: etwa 64 Pixel auf dem Bildschirm, wie die Sammelkreise */
-const gridCell = (zoom: number) => 90 / 2 ** zoom;
+/** Zoom in halben Stufen an den Server, damit die Gruppen beim Zoomen nicht ständig springen */
+const overviewZoom = (zoom: number) => Math.floor(zoom * 2) / 2;
 
 interface Filters {
   types: BathType[];
@@ -63,7 +63,7 @@ export function MapScreen() {
       if (v.zoom < MIN_ZOOM_ALL) {
         setLoaded([]);
         // Ohne die Funktion (map-overview.sql noch nicht ausgeführt) bleibt es bei der eigenen Sammlung
-        api.bathGrid(b, gridCell(Math.floor(v.zoom)), filtersRef.current.types).then(setGrid).catch(() => setGrid([]));
+        api.bathOverview(b, overviewZoom(v.zoom), filtersRef.current.types).then(setGrid).catch(() => setGrid([]));
         return;
       }
       api.bathsInBounds(b).then((list) => {
@@ -93,7 +93,7 @@ export function MapScreen() {
     setSelected(null);
     // Übersicht mit dem neuen Badtyp-Filter neu zählen
     const m = lastMove.current;
-    if (m && m.v.zoom < MIN_ZOOM_ALL) api.bathGrid(m.b, gridCell(Math.floor(m.v.zoom)), f.types).then(setGrid).catch(() => setGrid([]));
+    if (m && m.v.zoom < MIN_ZOOM_ALL) api.bathOverview(m.b, overviewZoom(m.v.zoom), f.types).then(setGrid).catch(() => setGrid([]));
   };
 
   useEffect(() => {

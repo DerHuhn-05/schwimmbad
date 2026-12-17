@@ -250,15 +250,29 @@ returns setof public.bahnfrei_baths language sql stable set search_path = public
   limit lim;
 $$;
 
-create or replace function public.bahnfrei_bath_grid(w double precision, s double precision, e double precision, n double precision, cell double precision, types text[] default null)
-returns table (lat double precision, lng double precision, cnt integer)
+create or replace function public.bahnfrei_bath_overview(w double precision, s double precision, e double precision, n double precision, z double precision, types text[] default null)
+returns table (lat double precision, lng double precision, cnt integer, country text, min_lng double precision, min_lat double precision, max_lng double precision, max_lat double precision)
 language sql stable set search_path = public, extensions as $$
-  select avg(b.lat), avg(b.lng), count(*)::integer
-  from public.bahnfrei_baths b
-  where b.center && ST_MakeEnvelope(w, s, e, n, 4326) and b.status <> 'closed' and b.lat is not null and b.lng is not null
-    and (types is null or cardinality(types) = 0 or b.type = any(types))
-  group by floor(b.lng / greatest(cell, 0.02)), floor(b.lat / greatest(cell, 0.02))
-  limit 5000;
+  with vis as (            -- Länder, die gerade im Bild sind
+    select distinct coalesce(b.country_code, '?') as cc from public.bahnfrei_baths b
+    where b.center && ST_MakeEnvelope(w, s, e, n, 4326) and b.status <> 'closed'
+  ), pts as (              -- alle Bäder dieser Länder, damit ein Land nicht beim Verschieben wandert
+    select b.lat, b.lng, b.center, coalesce(b.country_code, '?') as cc from public.bahnfrei_baths b
+    where coalesce(b.country_code, '?') in (select cc from vis) and b.status <> 'closed'
+      and b.lat is not null and b.lng is not null
+      and (types is null or cardinality(types) = 0 or b.type = any(types))
+  ), k as (                -- Gruppen je Land: etwa eine je 120×120 Pixel, die das Land auf dem Bildschirm einnimmt
+    select cc, case when z < 5.5 or count(*) < 2 then 1 else greatest(1, least(count(*), 40, round(
+      ((max(lng) - min(lng)) * 256 * 2 ^ z / 360) *
+      ((max(lat) - min(lat)) * 256 * 2 ^ z / 360 / cos(radians(avg(lat)))) / 14400)))::integer end as kk
+    from pts group by cc
+  ), cl as (
+    select p.*, case when k.kk = 1 then 0 else ST_ClusterKMeans(p.center, k.kk) over (partition by p.cc) end as cid
+    from pts p join k using (cc)
+  )
+  select avg(cl.lat), avg(cl.lng), count(*)::integer, cl.cc, min(cl.lng), min(cl.lat), max(cl.lng), max(cl.lat)
+  from cl group by cl.cc, cl.cid
+  limit 2000;
 $$;
 
 create or replace function public.bahnfrei_nearby_baths(p_lat double precision, p_lng double precision, p_radius double precision default 75)
@@ -477,10 +491,10 @@ grant select on public.bahnfrei_baths to anon;
 grant select, insert, update, delete on public.bahnfrei_profiles, public.bahnfrei_profile_settings, public.bahnfrei_friendships, public.bahnfrei_baths, public.bahnfrei_checkins, public.bahnfrei_photos, public.bahnfrei_photo_reports, public.bahnfrei_reactions, public.bahnfrei_bookmarks, public.bahnfrei_suggestions to authenticated;
 grant all on public.bahnfrei_profiles, public.bahnfrei_profile_settings, public.bahnfrei_friendships, public.bahnfrei_baths, public.bahnfrei_checkins, public.bahnfrei_photos, public.bahnfrei_photo_reports, public.bahnfrei_reactions, public.bahnfrei_bookmarks, public.bahnfrei_suggestions to service_role;
 -- Supabase gibt neue Funktionen in public automatisch frei: für Bahnfrei erst sperren, dann gezielt freigeben
-revoke execute on function public.bahnfrei_are_friends, public.bahnfrei_bath_shape, public.bahnfrei_bath_stats, public.bahnfrei_bath_grid, public.bahnfrei_baths_in_bbox, public.bahnfrei_baths_set_center, public.bahnfrei_check_in, public.bahnfrei_checkins_confirm_features, public.bahnfrei_checkins_guard, public.bahnfrei_delete_account, public.bahnfrei_handle_new_user, public.bahnfrei_is_admin, public.bahnfrei_nearby_baths, public.bahnfrei_nearest_bath, public.bahnfrei_photo_reports_hide, public.bahnfrei_settings_guard, public.bahnfrei_undo_checkin, public.bahnfrei_username_available from public, anon, authenticated;
+revoke execute on function public.bahnfrei_are_friends, public.bahnfrei_bath_shape, public.bahnfrei_bath_stats, public.bahnfrei_bath_overview, public.bahnfrei_baths_in_bbox, public.bahnfrei_baths_set_center, public.bahnfrei_check_in, public.bahnfrei_checkins_confirm_features, public.bahnfrei_checkins_guard, public.bahnfrei_delete_account, public.bahnfrei_handle_new_user, public.bahnfrei_is_admin, public.bahnfrei_nearby_baths, public.bahnfrei_nearest_bath, public.bahnfrei_photo_reports_hide, public.bahnfrei_settings_guard, public.bahnfrei_undo_checkin, public.bahnfrei_username_available from public, anon, authenticated;
 
 -- Funktionen freigeben
-grant execute on function public.bahnfrei_check_in, public.bahnfrei_undo_checkin, public.bahnfrei_baths_in_bbox, public.bahnfrei_bath_grid, public.bahnfrei_nearby_baths,
+grant execute on function public.bahnfrei_check_in, public.bahnfrei_undo_checkin, public.bahnfrei_baths_in_bbox, public.bahnfrei_bath_overview, public.bahnfrei_nearby_baths,
   public.bahnfrei_nearest_bath, public.bahnfrei_bath_shape, public.bahnfrei_bath_stats, public.bahnfrei_username_available, public.bahnfrei_delete_account,
   public.bahnfrei_are_friends, public.bahnfrei_is_admin to authenticated;
 grant execute on function public.bahnfrei_baths_in_bbox, public.bahnfrei_bath_shape, public.bahnfrei_username_available to anon;

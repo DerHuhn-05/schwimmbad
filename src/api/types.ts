@@ -12,11 +12,14 @@ export const BATH_TYPES: Record<BathType, { name: string; icon: 'pool' | 'sun' |
 };
 export const MAIN_TYPES: BathType[] = ['hallen', 'frei', 'spass', 'therme', 'natur'];
 
-/** Eine Rasterzelle der Kartenübersicht */
+/** Ein Kreis der Kartenübersicht: ganzes Land oder eine Gruppe darin */
 export interface GridCell {
   lat: number;
   lon: number;
   n: number;
+  country: string;
+  /** Ausdehnung der Gruppe [west, süd, ost, nord] – zum Hineinzoomen */
+  bounds: [number, number, number, number];
 }
 
 export interface Bath extends LatLon {
@@ -195,8 +198,8 @@ export interface Api {
   deleteAccount(): Promise<void>;
 
   bathsInBounds(b: Bounds): Promise<Bath[]>;
-  /** Übersicht beim Herauszoomen: Bäder je Rasterzelle (cell in Grad) gezählt */
-  bathGrid(b: Bounds, cell: number, types?: BathType[]): Promise<GridCell[]>;
+  /** Übersicht beim Herauszoomen: weit draußen je Land, dazwischen Gruppen je Land */
+  bathOverview(b: Bounds, zoom: number, types?: BathType[]): Promise<GridCell[]>;
   bathsByIds(ids: string[]): Promise<Bath[]>;
   bath(id: string): Promise<BathDetail | null>;
   searchBaths(q: string): Promise<Bath[]>;

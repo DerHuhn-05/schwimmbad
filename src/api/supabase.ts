@@ -209,10 +209,10 @@ export class SupabaseApi implements Api {
     return rows.map(toBath);
   }
 
-  async bathGrid(b: Bounds, cell: number, types: BathType[] = []): Promise<GridCell[]> {
+  async bathOverview(b: Bounds, zoom: number, types: BathType[] = []): Promise<GridCell[]> {
     const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
-    const rows = must(await this.sb.rpc('bahnfrei_bath_grid', { w: c(b.west, 180), s: c(b.south, 85), e: c(b.east, 180), n: c(b.north, 85), cell, types: types.length ? types : null })) as Row[];
-    return rows.map((r) => ({ lat: r.lat, lon: r.lng, n: r.cnt }));
+    const rows = must(await this.sb.rpc('bahnfrei_bath_overview', { w: c(b.west, 180), s: c(b.south, 85), e: c(b.east, 180), n: c(b.north, 85), z: zoom, types: types.length ? types : null })) as Row[];
+    return rows.map((r) => ({ lat: r.lat, lon: r.lng, n: r.cnt, country: r.country, bounds: [r.min_lng, r.min_lat, r.max_lng, r.max_lat] }));
   }
 
   async bathsByIds(ids: string[]) {
