@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { REACTIONS, REPORT_REASONS, api, type FeedItem, type Friends, type Reaction } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { REACTIONS, REPORT_REASONS, api, type FeedItem, type Friends, type PublicProfile, type Reaction } from '../api';
 import { Icon } from '../components/Icon';
 import { Avatar, Empty, LargeTitle, MiniStars, Sheet, Spinner, place } from '../components/ui';
 import { ago } from '../lib/format';
@@ -12,7 +12,6 @@ export function FriendsScreen() {
   const app = useApp();
   const [data, setData] = useState<{ fr: Friends; feed: FeedItem[] } | null>(null);
   const [error, setError] = useState(false);
-  const [name, setName] = useState('');
   const [report, setReport] = useState<string | null>(null);
 
   const reload = () =>
@@ -33,20 +32,6 @@ export function FriendsScreen() {
       reload();
     } catch (e) {
       app.notify((e as Error).message, 'error');
-    }
-  };
-
-  const request = async (e: FormEvent) => {
-    e.preventDefault();
-    const v = name.trim();
-    if (!v) return;
-    try {
-      await api.requestFriend(v);
-      app.notify(`Anfrage an „${v}“ gesendet`, 'success');
-      setName('');
-      reload();
-    } catch (err) {
-      app.notify((err as Error).message, 'error');
     }
   };
 
@@ -77,6 +62,7 @@ export function FriendsScreen() {
       <div className="wrap">
         <LargeTitle title="Freunde" right={<ProfileButton />} />
         <PushHint />
+        <FindFriends fr={fr} onChange={reload} />
         {fr.incoming.length > 0 && (
           <div className="section" style={{ marginTop: 0 }}>
             <span className="cap">Anfragen</span>
@@ -138,7 +124,7 @@ export function FriendsScreen() {
               ))}
             </div>
           ) : (
-            <Empty icon="friends">{fr.friends.length ? 'Deine Freunde waren noch nicht schwimmen.' : 'Noch keine Freunde. Such unten nach einem Benutzernamen.'}</Empty>
+            <Empty icon="friends">{fr.friends.length ? 'Deine Freunde waren noch nicht schwimmen.' : 'Noch keine Freunde. Such oben nach einem Namen oder teil deinen Link.'}</Empty>
           )}
         </div>
 
@@ -173,14 +159,6 @@ export function FriendsScreen() {
           </div>
         )}
 
-        <div className="section">
-          <span className="cap">Freund finden</span>
-          <form className="row" onSubmit={request}>
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Benutzername" autoComplete="off" autoCapitalize="off" aria-label="Benutzername" />
-            <button className="btn btn-tinted pr" disabled={!name.trim()}>Anfragen</button>
-          </form>
-          <p className="foot" style={{ margin: 0 }}>Freundschaften sind immer gegenseitig. Nicht-Freunde sehen nur Profilbild und Namen.</p>
-        </div>
       </div>
       {report && (
         <Sheet label="Foto melden" onClose={() => setReport(null)}>
@@ -202,5 +180,121 @@ export function FriendsScreen() {
         </Sheet>
       )}
     </main>
+  );
+}
+
+/** Von einem Einladungslink (?open=add:<name>): wird beim Öffnen des Freunde-Tabs angeboten */
+let pendingAdd: string | null = null;
+export function offerFriend(username: string) {
+  pendingAdd = username;
+}
+
+export function inviteLink(username: string) {
+  return `${location.origin}${location.pathname}?open=add:${encodeURIComponent(username)}`;
+}
+
+/** Freunde finden: Suche beim Tippen, Status je Treffer, Einladungslink teilen */
+function FindFriends({ fr, onChange }: { fr: Friends; onChange: () => void }) {
+  const app = useApp();
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<PublicProfile[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [offer, setOffer] = useState<string | null>(null);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    if (pendingAdd && pendingAdd.toLowerCase() !== app.user?.username.toLowerCase()) setOffer(pendingAdd);
+    pendingAdd = null;
+  }, [app.version]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const v = q.trim();
+    if (v.length < 2) return setHits(null);
+    const n = ++seq.current;
+    const t = setTimeout(() => {
+      api.searchUsers(v).then((r) => n === seq.current && setHits(r)).catch(() => n === seq.current && setHits([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const status = (id: string) =>
+    fr.friends.some((f) => f.id === id) ? 'Befreundet' : fr.outgoing.some((f) => f.id === id) ? 'Angefragt' : fr.incoming.some((f) => f.id === id) ? 'fragt dich' : null;
+
+  const add = async (username: string) => {
+    setBusy(username);
+    try {
+      const r = await api.requestFriend(username);
+      app.notify(r === 'accepted' ? `Ihr seid jetzt befreundet, ${username} und du` : `Anfrage an „${username}“ gesendet`, 'success');
+      onChange();
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      setBusy(null);
+      setOffer(null);
+    }
+  };
+
+  const share = async () => {
+    const url = inviteLink(app.user!.username);
+    const text = `Sammel mit mir Schwimmbäder in Bahnfrei – ich bin „${app.user!.username}“.`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Bahnfrei', text, url });
+      else {
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        app.notify('Link kopiert', 'success');
+      }
+    } catch {
+      /* Teilen abgebrochen */
+    }
+  };
+
+  return (
+    <div className="section" style={{ marginTop: 0 }}>
+      <span className="cap">Freunde finden</span>
+      <div className="card find">
+        <label className="find-input">
+          <Icon name="search" className="sm" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Benutzername suchen" autoComplete="off"
+            autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-label="Benutzername suchen" enterKeyHint="search" />
+        </label>
+        {hits && (
+          hits.length ? (
+            <div className="list">
+              {hits.map((h) => {
+                const st = status(h.id);
+                return (
+                  <div key={h.id} className="li" style={{ cursor: 'default' }}>
+                    <Avatar name={h.username} />
+                    <span className="grow t">{h.username}</span>
+                    {st && st !== 'fragt dich' ? (
+                      <span className="foot">{st}</span>
+                    ) : (
+                      <button className="btn btn-tinted pr" style={{ minHeight: 36, fontSize: 15 }} disabled={busy === h.username} onClick={() => add(h.username)}>
+                        {st ? 'Annehmen' : 'Hinzufügen'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="sub" style={{ margin: 0 }}>Niemand gefunden. Teil deinen Link – dann findet ihr euch sofort.</p>
+          )
+        )}
+        <button className="btn btn-secondary" onClick={share}><Icon name="share" className="sm" /> Einladungslink teilen</button>
+      </div>
+      <p className="foot" style={{ margin: "0 0 20px" }}>Freundschaften sind immer gegenseitig. Nicht-Freunde sehen nur deinen Namen.</p>
+      {offer && (
+        <Sheet label="Freund hinzufügen" onClose={() => setOffer(null)}>
+          <div className="row" style={{ gap: 'var(--space-3)' }}>
+            <Avatar name={offer} />
+            <h2 className="title-2" style={{ margin: 0 }}>{offer}</h2>
+          </div>
+          <p className="sub" style={{ margin: 0 }}>{offer} hat dich zu Bahnfrei eingeladen. Als Freunde seht ihr gegenseitig eure Check-ins und Bäder.</p>
+          <button className="btn btn-primary" disabled={!!busy} onClick={() => add(offer)}>Als Freund hinzufügen</button>
+          <button className="btn btn-plain" onClick={() => setOffer(null)}>Nicht jetzt</button>
+        </Sheet>
+      )}
+    </div>
   );
 }

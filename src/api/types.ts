@@ -203,7 +203,10 @@ export interface Api {
   reportPhoto(photoId: string, reason: ReportReason): Promise<void>;
 
   friends(): Promise<Friends>;
-  requestFriend(username: string): Promise<void>;
+  /** Benutzer, deren Name mit q beginnt (ohne dich), höchstens 15 */
+  searchUsers(q: string): Promise<PublicProfile[]>;
+  /** Anfrage senden; hat die Person dir schon eine geschickt, wird sie angenommen. Ergebnis: 'sent' | 'accepted' */
+  requestFriend(username: string): Promise<'sent' | 'accepted'>;
   respondFriend(userId: string, accept: boolean): Promise<void>;
   feed(): Promise<FeedItem[]>;
   react(checkinId: string, emoji: Reaction | null): Promise<void>;

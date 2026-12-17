@@ -63,7 +63,7 @@ describe('Statistik und Badges', () => {
 
   it('Stufen und neu freigeschaltete Badges', () => {
     const welt = BADGES.find((b) => b.id === 'welt')!;
-    expect(badgeState(welt, { ...stats([]), countries: 10 })).toEqual({ value: 10, level: 2, next: 25, max: false });
+    expect(badgeState(welt, { ...stats([]), countries: 10 })).toMatchObject({ value: 10, level: 4, levels: 8, next: 12, max: false, progress: 0.5 });
     expect(newBadges(stats([]), stats([ci(bath('a'), T)])).map((x) => x.badge.id)).toEqual(['erster']);
   });
 
@@ -71,6 +71,14 @@ describe('Statistik und Badges', () => {
     const s = stats([ci(bath('f', { type: 'frei' }), new Date(2026, 3, 10, 6, 30).getTime())]);
     expect(s.early).toBe(1);
     expect(s.cold).toBe(1);
+  });
+
+  it('Wochenserie, Bädertour, Badtypen', () => {
+    const w = (n: number) => new Date(2026, 4, 4 + 7 * n, 10).getTime();
+    const s = stats([ci(bath('a'), w(0)), ci(bath('b'), w(1)), ci(bath('c'), w(2)), ci(bath('d', { type: 'frei' }), w(2) + 3600_000), ci(bath('e'), w(5))]);
+    expect(s.weekStreak).toBe(3);
+    expect(s.bestDay).toBe(2);
+    expect(s.typeBaths).toEqual({ hallen: 4, frei: 1 });
   });
 
   it('Pionier und Kartograf', () => {

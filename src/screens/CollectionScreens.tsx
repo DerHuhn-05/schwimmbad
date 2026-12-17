@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BATH_TYPES, MAIN_TYPES, api, type CheckIn } from '../api';
+import { api, type CheckIn } from '../api';
 import { Icon } from '../components/Icon';
 import { Empty, LargeTitle, Lane, MiniStars, Sheet, TypeIcon, place } from '../components/ui';
+import { CountUp, MonthBars, TypeDonut, WhenHeat } from '../components/Charts';
 import { stats } from '../lib/badges';
 import { ago, countryName, fmtDate, fmtTime, nf, plural } from '../lib/format';
 import { mercX, mercY } from '../lib/geo';
@@ -26,25 +27,30 @@ export function CollectionScreen() {
   const stamm = s.stamm ? cis.find((c) => c.bath.id === s.stamm!.id)?.bath : null;
   const home = app.user?.homeCity;
   const away = home ? new Set(cis.filter((c) => c.bath.city && c.bath.city !== home).map((c) => c.bath.id)).size : null;
-  const maxType = Math.max(1, ...MAIN_TYPES.map((t) => s.types[t] ?? 0));
 
   return (
     <main>
       <div className="wrap">
         <LargeTitle title="Deine Bäder" right={<ProfileButton />} />
-        <div className="stats">
+        <div className="card stat-hero">
+          <div className="stat-hero-main">
+            <span className="cap">Bäder gesammelt</span>
+            <b className="tabnum"><CountUp value={s.baths} /></b>
+            {recentStats.baths > 0 && <span className="stat-up">+{recentStats.baths} in 30 Tagen</span>}
+          </div>
+          <Icon name="pool" className="stat-hero-ic" />
+        </div>
+        <div className="stat-tiles">
           {([
-            ['Bäder', nf(s.baths), recentStats.baths ? `+${recentStats.baths} in 30 Tagen` : ''],
-            ['Städte', nf(s.cities)],
-            ['Länder', nf(s.countries)],
-            ['Kontinente', nf(s.continents)],
-            ['Check-ins', nf(s.count)],
-            ['Geschwommen', nf(s.meters / 1000, 1), 'km'],
-          ] as [string, string, string?][]).map(([l, v, x]) => (
-            <div className="card stat" key={l}>
+            ['city', 'Städte', s.cities],
+            ['map', 'Länder', s.countries],
+            ['globe', 'Kontinente', s.continents],
+            ['checkin', 'Check-ins', s.count],
+          ] as const).map(([ic, l, v]) => (
+            <div className="card stat-tile" key={l}>
+              <span className="stat-ic"><Icon name={ic} className="sm" /></span>
+              <b className="tabnum"><CountUp value={v} /></b>
               <span className="cap">{l}</span>
-              <b>{v}</b>
-              {x && <small style={x === 'km' ? { color: 'var(--ink-muted)', fontWeight: 400 } : undefined}>{x}</small>}
             </div>
           ))}
         </div>
@@ -52,6 +58,13 @@ export function CollectionScreen() {
           <p className="foot" style={{ margin: 'var(--space-2) 0 0' }}>
             {plural(away, 'Bad', 'Bäder')} außerhalb von {home} · {plural(s.regions, 'Region', 'Regionen')}
           </p>
+        )}
+
+        {s.count > 0 && (
+          <div className="section">
+            <span className="cap">Verlauf</span>
+            <MonthBars checkins={cis} />
+          </div>
         )}
 
         {stamm && (
@@ -71,30 +84,33 @@ export function CollectionScreen() {
         {s.count > 0 && (
           <div className="section">
             <span className="cap">Nach Badtyp</span>
-            <div className="card col" style={{ gap: 'var(--space-3)' }}>
-              {MAIN_TYPES.map((t) => {
-                const n = s.types[t] ?? 0;
-                return (
-                  <div className="kv" style={{ gridTemplateColumns: '24px 1fr auto 96px' }} key={t}>
-                    <span style={{ color: 'var(--pool-ink)' }}><Icon name={BATH_TYPES[t].icon} className="sm" /></span>
-                    <span>{BATH_TYPES[t].name}</span>
-                    <span className="tabnum sub">{n}</span>
-                    <span className="bar"><span style={{ width: `${(n / maxType) * 100}%` }} /></span>
-                  </div>
-                );
-              })}
-            </div>
+            <TypeDonut typeBaths={s.typeBaths} />
           </div>
         )}
 
-        {s.meters > 0 && (
+        {s.count > 2 && (
+          <div className="section">
+            <span className="cap">Wann du schwimmst</span>
+            <WhenHeat checkins={cis} />
+          </div>
+        )}
+
+        {(s.meters > 0 || s.minutes > 0) && (
           <div className="section">
             <span className="cap">Schwimmen</span>
-            <div className="card kv">
-              <span>Strecke gesamt</span><b className="tabnum">{nf(s.meters)} m</b>
-              <span>Längste Einheit</span><b className="tabnum">{nf(s.longest)} m</b>
-              <span>Letzte 30 Tage</span><b className="tabnum">{nf(recentStats.meters)} m</b>
+            <div className="stat-tiles three">
+              {([
+                ['Gesamt', s.meters / 1000, 1, 'km'],
+                ['Längste Einheit', s.longest, 0, 'm'],
+                ['Im Wasser', s.minutes / 60, 1, 'Std.'],
+              ] as const).map(([l, v, d, u]) => (
+                <div className="card stat-tile" key={l}>
+                  <b className="tabnum"><CountUp value={v} digits={d} /><small> {u}</small></b>
+                  <span className="cap">{l}</span>
+                </div>
+              ))}
             </div>
+            {recentStats.meters > 0 && <p className="foot" style={{ margin: 0 }}>Letzte 30 Tage: {nf(recentStats.meters)} m</p>}
           </div>
         )}
 

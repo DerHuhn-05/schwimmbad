@@ -34,7 +34,13 @@ export function brandStyle(theme: Theme): StyleSpecification {
       { id: 'road-minor', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 13, filter: cls('minor', 'service', 'tertiary'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': m.minor, 'line-width': width(0.9) } },
       { id: 'road-major', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls('trunk', 'primary', 'secondary'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': m.major, 'line-width': width(1.1) } },
       { id: 'road-motorway', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls('motorway'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': m.motorway, 'line-width': width(1.2) } },
-      { id: 'border', type: 'line', source: 'omt', 'source-layer': 'boundary', filter: ['==', ['get', 'admin_level'], 2], paint: { 'line-color': m.border, 'line-width': 1, 'line-dasharray': [3, 3] } },
+      // Nur Landesgrenzen an Land: Seegrenzen (maritime) und umstrittene Linien weglassen
+      {
+        id: 'border', type: 'line', source: 'omt', 'source-layer': 'boundary',
+        filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]],
+        layout: { 'line-join': 'round' },
+        paint: { 'line-color': m.border, 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 8, 1.2, 12, 1.6] },
+      },
       { id: 'road-label', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 16, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12 }, paint: { 'text-color': m.label, 'text-halo-color': m.halo, 'text-halo-width': 1.5 } },
       {
         id: 'place-label', type: 'symbol', source: 'omt', 'source-layer': 'place', filter: cls('city', 'town', 'suburb', 'quarter'),

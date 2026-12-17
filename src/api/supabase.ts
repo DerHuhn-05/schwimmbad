@@ -331,13 +331,28 @@ export class SupabaseApi implements Api {
     return out;
   }
 
-  async requestFriend(username: string) {
+  async searchUsers(q: string): Promise<PublicProfile[]> {
+    const v = q.trim().replace(/[%_\\]/g, '');
+    if (v.length < 2) return [];
+    const rows = must(await this.sb.from('bahnfrei_profiles').select('id, username')
+      .ilike('username', `${v}%`).neq('id', this.uid()).order('username').limit(15)) as Row[];
+    return rows.map((r) => ({ id: r.id, username: r.username }));
+  }
+
+  async requestFriend(username: string): Promise<'sent' | 'accepted'> {
     const id = this.uid();
-    const { data } = await this.sb.from('bahnfrei_profiles').select('id').ilike('username', username.replace(/[%_]/g, '')).maybeSingle();
+    const { data } = await this.sb.from('bahnfrei_profiles').select('id').ilike('username', username.trim().replace(/[%_\\]/g, '')).maybeSingle();
     if (!data || data.id === id) throw new Error(`Niemand heißt „${username}“.`);
+    // Hat die Person schon gefragt? Dann einfach annehmen statt eine zweite Anfrage anzulegen.
+    const { data: back } = await this.sb.from('bahnfrei_friendships').select('status').eq('requester', data.id).eq('addressee', id).maybeSingle();
+    if (back) {
+      if (back.status !== 'accepted') await this.respondFriend(data.id, true);
+      return 'accepted';
+    }
     const { error } = await this.sb.from('bahnfrei_friendships').insert({ requester: id, addressee: data.id });
     if (error && !/duplicate key/i.test(error.message)) fail(error);
     this.flushPush();
+    return 'sent';
   }
 
   async respondFriend(userId: string, accept: boolean) {

@@ -10,7 +10,7 @@ import { BadgesScreen } from './screens/BadgesScreen';
 import { AddBathPage, BathPage, SearchPage } from './screens/BathScreens';
 import { CheckInFlow } from './screens/CheckInFlow';
 import { CollectionScreen } from './screens/CollectionScreens';
-import { FriendsScreen } from './screens/FriendScreens';
+import { FriendsScreen, offerFriend } from './screens/FriendScreens';
 import { MapScreen } from './screens/MapScreen';
 import { LegalPage, ProfilePage } from './screens/ProfileScreens';
 import { LOCATION_ASKED, useApp, useNow, type Route, type Tab } from './state/app';
@@ -88,6 +88,11 @@ function useOpenFromPush() {
       app.setFlow({ k: 'rate', bath: c.bath, existing: c });
     } else if (k === 'bath' && id) app.push({ kind: 'bath', id });
     else if (k === 'friends') app.setTab('friends');
+    else if (k === 'add' && id) {
+      offerFriend(decodeURIComponent(id));
+      app.setTab('friends');
+      app.bump();
+    }
     pending.current = null;
   }, [app.user, app.checkins, app.version]); // eslint-disable-line react-hooks/exhaustive-deps
 }
