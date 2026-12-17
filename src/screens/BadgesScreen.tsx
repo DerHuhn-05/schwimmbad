@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { LargeTitle, Sheet } from '../components/ui';
+import { Icon } from '../components/Icon';
 import { LanePips, Medal } from '../components/Medal';
 import { BADGES, BADGE_GROUPS, badgeState, laneName, type Badge } from '../lib/badges';
 import { nf } from '../lib/format';
@@ -40,11 +41,14 @@ export function BadgesScreen() {
                 const st = states.get(b.id)!;
                 return (
                   <button key={b.id} className="next-row pr" onClick={() => setOpen(b)}>
-                    <span className="grow">
+                    <span className="next-text">
                       <span className="t">{b.name}</span>
-                      <span className="foot"> · {laneName(b, st.level + 1)} bei {nf(st.next!)}{b.unit ? ` ${b.unit}` : ''}</span>
+                      <span className="foot">{laneName(b, st.level + 1)} bei {nf(st.next!)}{b.unit ? ` ${b.unit}` : ''}</span>
                     </span>
-                    <span className="mini-bar" style={{ '--p': st.progress } as CSSProperties}><i /></span>
+                    <span className="next-meter">
+                      <span className="mini-bar" style={{ '--p': st.progress } as CSSProperties}><i /></span>
+                      <span className="foot tabnum">{nf(st.value)} / {nf(st.next!)}</span>
+                    </span>
                   </button>
                 );
               })}
@@ -100,17 +104,29 @@ function BadgeSheet({ badge, onClose }: { badge: Badge; onClose: () => void }) {
         )}
       </div>
       {!hidden && badge.tiers.length > 1 && (
-        <div className="pool-lanes" role="list" aria-label="Bahnen">
-          {badge.tiers.map((t, i) => {
-            const fill = st.level > i ? 1 : st.level === i ? st.progress : 0;
-            return (
-              <div key={t} role="listitem" className={`pool-lane${st.level > i ? ' done' : ''}${st.level === i ? ' now' : ''}`}>
-                <span className="pool-no tabnum">{i + 1}</span>
-                <span className="pool-water"><i style={{ '--p': fill } as CSSProperties} /></span>
-                <span className="pool-goal tabnum">{nf(t)}</span>
-              </div>
-            );
-          })}
+        <div className="col" style={{ gap: 'var(--space-2)' }}>
+        <div className="pool-head"><span>Bahn</span><span>Ziel{badge.unit ? ` · ${badge.unit}` : ''}</span></div>
+        <div className="pool" role="list" aria-label="Bahnen">
+          <div className="pool-water-bg">
+            {badge.tiers.map((t, i) => {
+              const fill = st.level > i ? 1 : st.level === i ? st.progress : 0;
+              const state = st.level > i ? 'done' : st.level === i ? 'now' : 'todo';
+              return (
+                <div key={t} role="listitem" className={`lane-row ${state}`}
+                  aria-label={`Bahn ${i + 1}: ${nf(t)}${badge.unit ? ` ${badge.unit}` : ''}${state === 'done' ? ', geschafft' : state === 'now' ? `, ${Math.round(st.progress * 100)} %` : ''}`}>
+                  <span className="lane-block tabnum">{i + 1}</span>
+                  <span className="lane-track" style={{ '--p': fill } as CSSProperties}>
+                    <span className="lane-floor" />
+                    <span className="lane-fill" />
+                    {state === 'now' && <span className="lane-swimmer"><Icon name="wave" className="sm" /></span>}
+                    {state === 'done' && <span className="lane-check"><Icon name="check" className="sm" /></span>}
+                  </span>
+                  <span className="lane-goal tabnum">{nf(t)}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
         </div>
       )}
     </Sheet>

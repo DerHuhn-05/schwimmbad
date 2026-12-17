@@ -81,6 +81,54 @@ export function Sheet({ children, onClose, label, full = false, foot, closable =
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Am ganzen Sheet nach unten wischen schließt es – solange der Inhalt ganz oben steht (sonst scrollt er).
+  useEffect(() => {
+    const el = ref.current!;
+    const body = el.querySelector<HTMLElement>('.sheet-body');
+    let y0 = 0, t0 = 0, dy = 0, can = false, on = false;
+    const set = (v: number | null) => {
+      el.style.transition = v == null ? '' : 'none';
+      el.style.transform = v == null ? '' : `translateY(${v < 0 ? v / 4 : v}px)`;
+    };
+    const start = (e: TouchEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.touches.length !== 1 || t.closest('input,textarea,select,.no-drag,.scroll')) { can = false; return; }
+      y0 = e.touches[0].clientY; t0 = e.timeStamp; dy = 0; on = false;
+      can = !body || body.scrollTop <= 0 || !body.contains(t);
+    };
+    const move = (e: TouchEvent) => {
+      if (!can) return;
+      dy = e.touches[0].clientY - y0;
+      if (!on) {
+        if (dy > 6 && (!body || body.scrollTop <= 0 || !body.contains(e.target as Node))) on = true;
+        else if (dy < -6) { can = false; return; }
+        else return;
+      }
+      e.preventDefault();
+      set(dy);
+    };
+    const end = (e: TouchEvent) => {
+      if (!on) return;
+      on = false;
+      const fast = dy / Math.max(1, e.timeStamp - t0) > 0.6;
+      if (closable && onClose && (dy > Math.min(140, el.offsetHeight * 0.3) || (fast && dy > 40))) {
+        el.style.transition = '';
+        el.style.transform = 'translateY(105%)';
+        close();
+      } else set(null);
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closable, onClose]);
   const dy = drag ? (drag.dy < 0 ? drag.dy / 4 : drag.dy) : 0;
   return createPortal(
     <>

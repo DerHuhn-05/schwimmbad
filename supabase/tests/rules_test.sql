@@ -156,6 +156,24 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select pg_temp.expect_error($$select bahnfrei_set_admin('00000000-0000-0000-0000-00000000000b', false)$$, 'last_admin');
 select not has_function_privilege('anon', 'public.bahnfrei_set_admin(uuid,boolean)', 'execute') as set_admin_not_anon;
 
+-- Doppelte Bäder: gleicher Name + Typ unter 10 m → zusammenlegen; anderer Typ oder 50 m weg → bleibt
+reset role; reset request.jwt.claim.sub;
+insert into bahnfrei_baths (id, name, type, city, country_code, continent, geom) values
+ ('node/91', 'agrippabad ', 'hallen', 'Köln', 'DE', 'Europa', ST_SetSRID(ST_MakePoint(6.94972, 50.93270), 4326)),
+ ('node/92', 'Agrippabad', 'frei', 'Köln', 'DE', 'Europa', ST_SetSRID(ST_MakePoint(6.94973, 50.93271), 4326)),
+ ('node/93', 'Agrippabad', 'hallen', 'Köln', 'DE', 'Europa', ST_SetSRID(ST_MakePoint(6.95040, 50.93500), 4326)),
+ ('node/94', 'Agrippa-Treff', 'hallen', 'Köln', 'DE', 'Europa', ST_SetSRID(ST_MakePoint(6.94971, 50.93269), 4326));
+insert into bahnfrei_checkins (user_id, bath_id, req, created_at) values ('00000000-0000-0000-0000-00000000000a', 'node/91', '{}', now() - interval '30 days');
+insert into bahnfrei_bookmarks (user_id, bath_id) values ('00000000-0000-0000-0000-00000000000b', 'node/91');
+select array_agg(dup_id || '>' || keep_id) = '{node/91>way/1}' as dup_found from bahnfrei_duplicate_baths() where dup_id like 'node/9%';
+select bahnfrei_merge_duplicate_baths() = 1 as dup_merged;
+select not exists (select 1 from bahnfrei_baths where id = 'node/91') and (select count(*) from bahnfrei_baths where id in ('node/92', 'node/93', 'node/94')) = 3 as dup_only_same_kept;
+select count(*) = 1 as dup_checkin_moved from bahnfrei_checkins where bath_id = 'way/1' and created_at < now() - interval '29 days';
+select exists (select 1 from bahnfrei_bookmarks where bath_id = 'way/1' and user_id = '00000000-0000-0000-0000-00000000000b') as dup_bookmark_moved;
+select bahnfrei_merge_duplicate_baths() = 0 as dup_idempotent;
+select not has_function_privilege('authenticated', 'public.bahnfrei_merge_duplicate_baths()', 'execute') as dup_not_for_users;
+set role authenticated;
+
 -- Ausstattung: ab 3 Personen übernehmen
 reset role;
 insert into bahnfrei_checkins (user_id, bath_id, req, feats, created_at) values

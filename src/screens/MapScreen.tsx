@@ -167,7 +167,7 @@ export function MapScreen() {
           onClick={() => (app.location.pos ? setFly({ center: app.location.pos, zoom: 14, n: Date.now() }) : app.requestLocation())}>
           <Icon name="locate" />
         </button>
-        <button className="icon-btn pr" onClick={() => setList(true)} aria-label="Als Liste anzeigen"><Icon name="list" /></button>
+        <button className="icon-btn pr" onClick={() => setList(true)} aria-label={app.location.pos ? 'Bäder in der Nähe' : 'Bäder im Kartenausschnitt'}><Icon name="nearby" /></button>
       </div>
       {sel && (
         <div className="map-card">
@@ -186,8 +186,14 @@ export function MapScreen() {
         </div>
       )}
       {list && (
-        <Sheet label="Liste" full onClose={() => setList(false)}>
-          <h2 className="title-2">{app.location.pos ? 'Bäder in der Nähe' : 'Bäder im Kartenausschnitt'}</h2>
+        <Sheet label={app.location.pos ? 'Bäder in der Nähe' : 'Bäder im Kartenausschnitt'} onClose={() => setList(false)}>
+          <div className="row sheet-title">
+            <span className="type-ic"><Icon name="nearby" /></span>
+            <div className="grow">
+              <h2 className="title-2" style={{ margin: 0 }}>{app.location.pos ? 'Bäder in der Nähe' : 'Bäder im Kartenausschnitt'}</h2>
+              <span className="foot">{shown.length ? `${shown.length > 200 ? 'Die nächsten 200' : shown.length === 1 ? '1 Bad' : `${shown.length} Bäder`}${app.location.pos ? ', nach Entfernung' : ''}` : 'Keine Treffer'}</span>
+            </div>
+          </div>
           <div className="list">
             {shown.length === 0 && <p className="sub" style={{ padding: 16, margin: 0 }}>Kein Bad passt zu den Filtern. Zoom hinein oder ändere die Filter.</p>}
             {shown

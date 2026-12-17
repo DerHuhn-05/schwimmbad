@@ -67,3 +67,18 @@ jobs:
           else
             node scripts/import-osm.mjs baeder.geojsonseq "$cc"
           fi
+  aufraeumen:
+    # Nach dem Import: doppelte Bäder (unter 10 m, gleicher Name und Typ) zusammenlegen
+    needs: import
+    if: ${{ !cancelled() && inputs.nur_pruefen != true }}
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Doppelte Bäder zusammenlegen
+        run: node scripts/dedupe-baths.mjs
