@@ -1,0 +1,49 @@
+# Startet Postgres + PostGIS und die Datenbank-API (PostgREST) in mehreren Versionen, spielt
+# schema.sql und push.sql ein und prüft, ob die API ihr Schema laden kann (kein PGRST002).
+name: Datenbank-API testen
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['supabase/**', '.github/workflows/api-test.yml']
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgrest: ['v12.2.12', 'v13.0.0', 'latest']
+    services:
+      db:
+        image: postgis/postgis:15-3.4
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Schema einspielen
+        env: { PGPASSWORD: postgres }
+        run: |
+          P="psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q"
+          $P -f supabase/tests/supabase_stub.sql
+          $P -c "create role authenticator login password 'auth' noinherit; grant anon, authenticated, service_role to authenticator;"
+          $P -f supabase/schema.sql
+          $P -f supabase/push.sql
+          $P -f supabase/fix-api-schemas.sql
+      - name: PostgREST ${{ matrix.postgrest }} starten und abfragen
+        run: |
+          docker run -d --name api --network host \
+            -e PGRST_DB_URI=postgres://authenticator:auth@localhost:5432/postgres \
+            -e PGRST_DB_SCHEMAS=public,graphql_public -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_DB_EXTRA_SEARCH_PATH=public,extensions -e PGRST_SERVER_PORT=3000 \
+            -e PGRST_JWT_SECRET=0123456789012345678901234567890123456789 \
+            postgrest/postgrest:${{ matrix.postgrest }}
+          ok=1
+          for i in $(seq 1 30); do
+            code=$(curl -s -o body.txt -w '%{http_code}' "http://localhost:3000/bahnfrei_baths?select=id&limit=1" || true)
+            [ "$code" = 200 ] && break; sleep 2
+          done
+          echo "HTTP $code"; cat body.txt; echo
+          docker logs api 2>&1 | tail -40
+          [ "$code" = 200 ] || { echo "::error title=PostgREST ${{ matrix.postgrest }}::Schema lässt sich nicht laden (HTTP $code)"; exit 1; }
+          curl -s -o /dev/null -w 'rpc username_available: HTTP %{http_code}\n' -X POST http://localhost:3000/rpc/bahnfrei_username_available -H 'Content-Type: application/json' -d '{"p_name":"x"}'
