@@ -51,7 +51,7 @@ jobs:
           PAIR: ${{ matrix.region }}
         run: |
           region="${PAIR%%=*}"; cc="${PAIR##*=}"
-          curl -fsSL --retry 3 --max-time 3600 -o region.osm.pbf "https://download.geofabrik.de/$region-latest.osm.pbf"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 30 --max-time 3600 -o region.osm.pbf "https://download.geofabrik.de/$region-latest.osm.pbf"
           osmium tags-filter region.osm.pbf \
             nwr/leisure=sports_centre,swimming_pool,water_park,beach_resort,bathing_place,swimming_area nwr/amenity=public_bath \
             -o filtered.osm.pbf --overwrite
