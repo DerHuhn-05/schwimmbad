@@ -48,3 +48,23 @@ jobs:
           docker logs api 2>&1 | tail -40
           [ "$code" = 200 ] || { echo "::error title=PostgREST ${{ matrix.postgrest }}::Schema lässt sich nicht laden (HTTP $code)"; exit 1; }
           curl -s -o /dev/null -w 'rpc username_available: HTTP %{http_code}\n' -X POST http://localhost:3000/rpc/bahnfrei_username_available -H 'Content-Type: application/json' -d '{"p_name":"x"}'
+      - name: Abfragen der App als angemeldete Person (Freunde, Feed, Suche, Bad)
+        run: |
+          TOKEN=$(node -e '
+            const c = require("crypto"), b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+            const h = b({ alg: "HS256", typ: "JWT" }), p = b({ role: "authenticated", sub: "00000000-0000-0000-0000-0000000000aa", exp: Math.floor(Date.now() / 1000) + 600 });
+            console.log(h + "." + p + "." + c.createHmac("sha256", "0123456789012345678901234567890123456789").update(h + "." + p).digest("base64url"));')
+          fail=0
+          q() { # Name, Tabelle, select, erwarteter Code
+            code=$(curl -s -o out.txt -w '%{http_code}' -G "http://localhost:3000/$2" -H "Authorization: Bearer $TOKEN" --data-urlencode "select=$3" --data-urlencode "limit=1")
+            if [ "$code" = "$4" ]; then echo "ok   $1 (HTTP $code)"; else echo "::error title=$1::HTTP $code statt $4: $(head -c 400 out.txt)"; fail=1; fi
+          }
+          # So hat die App bisher den Feed abgefragt – mehrdeutig, weil bahnfrei_reactions Check-ins und Profile verbindet
+          q "alt: Feed ohne Hinweis (Diagnose)" bahnfrei_checkins 'id, profiles:bahnfrei_profiles(id, username)' 300
+          # Abfragen aus src/api/supabase.ts
+          q "Freunde" bahnfrei_friendships 'requester, addressee, status, a:bahnfrei_profiles!bahnfrei_friendships_requester_fkey(id, username), b:bahnfrei_profiles!bahnfrei_friendships_addressee_fkey(id, username)' 200
+          q "Feed" bahnfrei_checkins 'id, created_at, req, note, profiles:bahnfrei_profiles!bahnfrei_checkins_user_id_fkey(id, username), baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path), reactions:bahnfrei_reactions(emoji, user_id)' 200
+          q "Wer war hier" bahnfrei_checkins 'user_id, profiles:bahnfrei_profiles!bahnfrei_checkins_user_id_fkey(id, username)' 200
+          q "Eigene Check-ins" bahnfrei_checkins 'id, created_at, req, opt, act, meters, dur, note, feats, first_in_bath, baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path)' 200
+          q "Personensuche" bahnfrei_profiles 'id, username' 200
+          exit $fail

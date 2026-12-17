@@ -10,17 +10,22 @@ import { PushHint } from '../components/PushSwitch';
 /** Freunde: Anfragen, Neuigkeiten mit Reaktionen, Rangliste nur unter Freunden, Freund finden. */
 export function FriendsScreen() {
   const app = useApp();
-  const [data, setData] = useState<{ fr: Friends; feed: FeedItem[] } | null>(null);
+  const [data, setData] = useState<{ fr: Friends; feed: FeedItem[]; feedFailed?: boolean } | null>(null);
   const [error, setError] = useState(false);
   const [report, setReport] = useState<string | null>(null);
 
+  // Freunde und Neuigkeiten getrennt: Klemmt der Feed, bleiben Suche und Freundesliste nutzbar
   const reload = () =>
-    Promise.all([api.friends(), api.feed()])
-      .then(([fr, feed]) => {
-        setData({ fr, feed });
-        setError(false);
-      })
-      .catch(() => setError(true));
+    Promise.allSettled([api.friends(), api.feed()]).then(([fr, feed]) => {
+      if (fr.status === 'rejected') {
+        console.error('Freunde laden', fr.reason);
+        setError(true);
+        return;
+      }
+      if (feed.status === 'rejected') console.error('Neuigkeiten laden', feed.reason);
+      setData({ fr: fr.value, feed: feed.status === 'fulfilled' ? feed.value : [], feedFailed: feed.status === 'rejected' });
+      setError(false);
+    });
   useEffect(() => {
     reload();
   }, [app.version]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,12 +54,19 @@ export function FriendsScreen() {
       <main>
         <div className="wrap">
           <LargeTitle title="Freunde" right={<ProfileButton />} />
-          {error ? <Empty icon="alert">Freunde konnten nicht geladen werden. Prüf deine Verbindung.</Empty> : <Spinner />}
+          {error ? (
+            <>
+              <Empty icon="alert">Deine Freundesliste konnte gerade nicht geladen werden.</Empty>
+              <button className="btn btn-tinted btn-block" onClick={reload}>Erneut versuchen</button>
+              {/* Suchen und Einladen geht trotzdem */}
+              <FindFriends fr={{ friends: [], incoming: [], outgoing: [] }} onChange={reload} />
+            </>
+          ) : <Spinner />}
         </div>
       </main>
     );
   }
-  const { fr, feed } = data;
+  const { fr, feed, feedFailed } = data;
   const board = [...fr.friends.map((f) => ({ n: f.username, v: f.bathCount, me: false })), { n: `${app.user?.username} (du)`, v: app.stats.baths, me: true }].sort((a, b) => b.v - a.v);
 
   return (
@@ -88,7 +100,9 @@ export function FriendsScreen() {
 
         <div className="section">
           <span className="cap">Neuigkeiten</span>
-          {feed.length ? (
+          {feedFailed ? (
+            <Empty icon="alert">Neuigkeiten konnten gerade nicht geladen werden.</Empty>
+          ) : feed.length ? (
             <div className="col">
               {feed.map((f) => (
                 <article key={f.id} className="card feed-item">

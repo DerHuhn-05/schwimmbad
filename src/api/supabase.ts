@@ -227,7 +227,7 @@ export class SupabaseApi implements Api {
       this.sb.rpc('bahnfrei_bath_stats', { p_id: id }),
       this.sb.rpc('bahnfrei_bath_shape', { p_id: id }),
       // Zugriffsregeln: nur Check-ins von Freunden (und eigene) sind sichtbar
-      this.me ? this.sb.from('bahnfrei_checkins').select('user_id, profiles:bahnfrei_profiles(id, username)').eq('bath_id', id).neq('user_id', this.me.id).limit(200) : Promise.resolve({ data: [] as Row[] }),
+      this.me ? this.sb.from('bahnfrei_checkins').select('user_id, profiles:bahnfrei_profiles!bahnfrei_checkins_user_id_fkey(id, username)').eq('bath_id', id).neq('user_id', this.me.id).limit(200) : Promise.resolve({ data: [] as Row[] }),
     ]);
     fail(b.error);
     if (!b.data) return null;
@@ -373,7 +373,7 @@ export class SupabaseApi implements Api {
   async feed(): Promise<FeedItem[]> {
     const id = this.uid();
     const rows = must(await this.sb.from('bahnfrei_checkins')
-      .select('id, created_at, req, note, profiles:bahnfrei_profiles(id, username), baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path), reactions:bahnfrei_reactions(emoji, user_id)')
+      .select('id, created_at, req, note, profiles:bahnfrei_profiles!bahnfrei_checkins_user_id_fkey(id, username), baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path), reactions:bahnfrei_reactions(emoji, user_id)')
       .neq('user_id', id).order('created_at', { ascending: false }).limit(50)) as Row[];
     const items = rows.map((r): FeedItem => {
       const reactions: FeedItem['reactions'] = {};
