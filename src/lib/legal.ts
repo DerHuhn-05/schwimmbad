@@ -7,12 +7,12 @@ export interface LegalDoc {
 
 /** Betreiber der App (Impressum und Datenschutz). Leere Felder erscheinen als „fehlt noch“. */
 export const OPERATOR = {
-  name: '',
-  street: '',
-  city: '', // PLZ und Ort
-  email: '',
+  name: 'Matteo Wricke',
+  street: 'Johannesstraße 3',
+  city: '85049 Ingolstadt, Deutschland', // PLZ und Ort
+  email: 'tresenschicht@gmx.net',
   /** zuständige Datenschutz-Aufsichtsbehörde (nach dem Wohnsitz des Betreibers) */
-  authority: '',
+  authority: 'Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach',
 };
 
 export const UPDATED = 'Dezember 2026';
@@ -29,8 +29,9 @@ const LEGAL: Record<'impressum' | 'datenschutz' | 'agb', () => LegalDoc> = {
   impressum: () => ({
     title: 'Impressum',
     sections: [
-      { heading: 'Angaben gemäß § 5 DDG', items: [address(), `E-Mail: ${v(OPERATOR.email)}`] },
-      { heading: 'Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV', items: [address()] },
+      { heading: 'Angaben gemäß § 5 Digitale-Dienste-Gesetz (DDG)', items: [address(), `E-Mail: ${v(OPERATOR.email)}`] },
+      { heading: 'Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV', items: [`${v(OPERATOR.name)}, Anschrift wie oben`] },
+      { items: ['Bahnfrei ist ein privates, nicht kommerzielles Projekt.'] },
       {
         heading: 'Inhalte von Nutzerinnen und Nutzern',
         items: [
