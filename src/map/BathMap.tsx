@@ -54,6 +54,8 @@ function gridGeoJSON(cells: GridCell[]): GeoJSON.FeatureCollection {
 
 /** So nah fliegt die Karte an ein angetipptes Bad heran (Fläche des Bades gut sichtbar) */
 const SELECT_ZOOM = 16;
+/** Weiter hinaus geht es nicht: Europa von Spanien bis zur Türkei */
+const MIN_ZOOM = 3.4;
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const css = (v: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || fallback;
@@ -148,7 +150,8 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
       container: el.current!,
       style: brandStyle(theme),
       center: view.center,
-      zoom: view.zoom,
+      zoom: Math.max(view.zoom, MIN_ZOOM),
+      minZoom: MIN_ZOOM,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
@@ -186,18 +189,34 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
       m.addLayer({ id: 'shape-line', type: 'line', source: 'shape', paint: { 'line-color': bright, 'line-width': 2 } });
       // Übersicht: weich leuchtende Zahlenkreise, unter den eigenen Pins
       m.addSource('grid', { type: 'geojson', data: gridGeoJSON(latest.current.grid) });
-      // Größe wächst mit der Zahl, aber nur bis 30 px – große Länder sollen nicht zusammenwachsen
-      const r: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 14, 10, 19, 30, 24, 70, 30];
-      m.addLayer({ id: 'grid-halo', type: 'circle', source: 'grid', paint: { 'circle-color': bright, 'circle-opacity': 0.22, 'circle-radius': ['+', r, 7], 'circle-blur': 0.4 } });
-      m.addLayer({ id: 'grid', type: 'circle', source: 'grid', paint: { 'circle-color': pool, 'circle-stroke-color': surface, 'circle-stroke-width': 2.5, 'circle-radius': r } });
+      // Größe wächst mit der Zahl, aber begrenzt; ganz draußen kleiner, damit sich Nachbarländer nicht überdecken
+      const size = (lo: number, hi: number, add = 0): maplibregl.ExpressionSpecification =>
+        ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, lo + add, 10, lo + (hi - lo) * 0.3 + add, 30, lo + (hi - lo) * 0.65 + add, 70, hi + add];
+      const r: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, size(9, 21), 5.5, size(14, 30)];
+      const halo: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, size(9, 21, 4), 5.5, size(14, 30, 7)];
+      // große Kreise unten, kleine obenauf – so bleiben Luxemburg & Co. sichtbar
+      const sortKey: maplibregl.ExpressionSpecification = ['-', ['get', 'n']];
+      m.addLayer({ id: 'grid-halo', type: 'circle', source: 'grid', layout: { 'circle-sort-key': sortKey }, paint: { 'circle-color': bright, 'circle-opacity': 0.22, 'circle-radius': halo, 'circle-blur': 0.4 } });
+      m.addLayer({ id: 'grid', type: 'circle', source: 'grid', layout: { 'circle-sort-key': sortKey }, paint: { 'circle-color': pool, 'circle-stroke-color': surface, 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, 1.5, 5.5, 2.5], 'circle-radius': r } });
       m.addLayer({
         id: 'grid-count', type: 'symbol', source: 'grid',
-        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['get', 'n'], 1, 12, 1000, 14], 'text-allow-overlap': true },
+        layout: {
+          'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'symbol-sort-key': sortKey,
+          'text-size': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, ['interpolate', ['linear'], ['get', 'n'], 1, 9, 1000, 11], 5.5, ['interpolate', ['linear'], ['get', 'n'], 1, 12, 1000, 14]],
+          'text-allow-overlap': true,
+        },
         paint: { 'text-color': '#ffffff' },
       });
       m.addLayer({
         id: 'grid-name', type: 'symbol', source: 'grid', filter: ['!=', ['get', 'name'], ''],
-        layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-offset': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, ['literal', [0, 1.4]], 70, ['literal', [0, 2.7]]], 'text-anchor': 'top', 'text-allow-overlap': false, 'text-optional': true },
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-max-width': 7,
+          'text-size': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, 10, 5.5, 12],
+          // Name unter dem Kreis; ist dort kein Platz, darüber oder seitlich, sonst weglassen
+          'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+          'text-radial-offset': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 1.1, 70, 2.2], 5.5, ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 1.3, 70, 2.6]],
+          'text-allow-overlap': false, 'symbol-sort-key': sortKey,
+        },
         paint: { 'text-color': css('--ink', '#0b1b33'), 'text-halo-color': surface, 'text-halo-width': 1.6 },
       });
       m.addSource('baths', { type: 'geojson', data: bathsGeoJSON(bs, vs, sel), cluster: true, clusterRadius: 44, clusterMaxZoom: UNCLUSTER_ZOOM - 1 });
