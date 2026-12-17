@@ -197,16 +197,41 @@ export function poolInfo(feature) {
  */
 export function dedupe(items, pools = []) {
   const sites = items.filter((x) => x.rings.length && !x.pool);
+  // Räumliches Raster: In Ländern wie Frankreich oder Spanien gibt es Hunderttausende private Becken.
+  // Statt jedes Gelände mit jedem Becken zu vergleichen, nur Becken in den Rasterzellen des Geländes prüfen.
+  const grid = new Map();
+  const cell = ([x, y]) => `${Math.floor(x / CELL)}:${Math.floor(y / CELL)}`;
+  const add = (pt, v) => {
+    const k = cell(pt);
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(v);
+  };
+  const near = (s) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of s.rings) for (const [x, y] of r) {
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    const out = [];
+    for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++)
+      for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) out.push(...(grid.get(`${i}:${j}`) ?? []));
+    return out;
+  };
+  for (const p of pools) add(p.center, { kind: 'pool', p });
+  for (const x of items) if (x.pool) add(x.center, { kind: 'item', x });
+  const swallowed = new Set();
   for (const s of sites) {
+    const cand = near(s).filter((c) => s.rings.some((r) => inRing(c.kind === 'pool' ? c.p.center : c.x.center, r)));
+    for (const c of cand) if (c.kind === 'item') swallowed.add(c.x);
     if (s.why !== 'unsicher') continue;
-    const inside = pools.filter((p) => s.rings.some((r) => inRing(p.center, r)));
+    const inside = cand.filter((c) => c.kind === 'pool').map((c) => c.p);
     if (inside.length && inside.every((p) => !p.indoor)) {
       s.row.type = 'frei';
       s.why = 'becken';
     }
   }
-  return items.filter((x) => !x.pool || !sites.some((s) => s.rings.some((r) => inRing(x.center, r))));
+  return items.filter((x) => !swallowed.has(x));
 }
+const CELL = 0.01; // Grad, rund 1 km
 
 async function upsert(rows) {
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;

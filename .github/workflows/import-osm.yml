@@ -17,13 +17,28 @@ on:
     - cron: '41 3 2 * *' # am 2. jedes Monats aktualisieren
 concurrency: import-osm
 jobs:
-  import:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    outputs:
+      regionen: ${{ steps.p.outputs.regionen }}
+    steps:
+      - id: p
+        env:
+          REGIONEN: ${{ inputs.regionen || 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES' }}
+        run: echo "regionen=$(printf '%s\n' $REGIONEN | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+  import:
+    needs: plan
+    name: ${{ matrix.region }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        region: ${{ fromJSON(needs.plan.outputs.regionen) }}
     env:
       SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      REGIONEN: ${{ inputs.regionen || 'europe/germany=DE europe/austria=AT europe/switzerland=CH europe/netherlands=NL europe/belgium=BE europe/luxembourg=LU europe/france=FR europe/denmark=DK europe/poland=PL europe/czech-republic=CZ europe/italy=IT europe/spain=ES' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,20 +47,17 @@ jobs:
       - name: Werkzeuge installieren
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
       - name: Bäder filtern und schreiben
+        env:
+          PAIR: ${{ matrix.region }}
         run: |
-          for pair in $REGIONEN; do
-            region="${pair%%=*}"; cc="${pair##*=}"
-            echo "::group::$region ($cc)"
-            curl -fsSL --retry 3 -o region.osm.pbf "https://download.geofabrik.de/$region-latest.osm.pbf"
-            osmium tags-filter region.osm.pbf \
-              nwr/leisure=sports_centre,swimming_pool,water_park,beach_resort,bathing_place,swimming_area nwr/amenity=public_bath \
-              -o filtered.osm.pbf --overwrite
-            osmium export filtered.osm.pbf -f geojsonseq --add-unique-id=type_id --geometry-types=point,polygon -o baeder.geojsonseq --overwrite
-            if [ "${{ inputs.nur_pruefen }}" = "true" ]; then
-              node scripts/import-osm.mjs baeder.geojsonseq "$cc" --dry-run --samples
-            else
-              node scripts/import-osm.mjs baeder.geojsonseq "$cc"
-            fi
-            rm -f region.osm.pbf filtered.osm.pbf baeder.geojsonseq
-            echo "::endgroup::"
-          done
+          region="${PAIR%%=*}"; cc="${PAIR##*=}"
+          curl -fsSL --retry 3 --max-time 3600 -o region.osm.pbf "https://download.geofabrik.de/$region-latest.osm.pbf"
+          osmium tags-filter region.osm.pbf \
+            nwr/leisure=sports_centre,swimming_pool,water_park,beach_resort,bathing_place,swimming_area nwr/amenity=public_bath \
+            -o filtered.osm.pbf --overwrite
+          osmium export filtered.osm.pbf -f geojsonseq --add-unique-id=type_id --geometry-types=point,polygon -o baeder.geojsonseq --overwrite
+          if [ "${{ inputs.nur_pruefen }}" = "true" ]; then
+            node scripts/import-osm.mjs baeder.geojsonseq "$cc" --dry-run --samples
+          else
+            node scripts/import-osm.mjs baeder.geojsonseq "$cc"
+          fi
