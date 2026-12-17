@@ -26,6 +26,7 @@ jobs:
         run: |
           P="psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q"
           $P -f supabase/tests/supabase_stub.sql
+          $P -c "create schema graphql_public; grant usage on schema graphql_public to anon, authenticated, service_role;"
           $P -c "create role authenticator login password 'auth' noinherit; grant anon, authenticated, service_role to authenticator;"
           $P -f supabase/schema.sql
           $P -f supabase/push.sql
