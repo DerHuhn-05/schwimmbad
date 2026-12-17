@@ -416,3 +416,4 @@ svg.i.pop{animation:icon-pop 460ms var(--ease-spring)}
 .cover-img{position:relative}
 .cover-by{position:absolute;left:var(--space-3);bottom:var(--space-3);padding:4px 10px;border-radius:var(--radius-pill);background:rgba(0,0,0,.45);color:#fff;font:500 12px/16px var(--font-text);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .cover-ask{margin-top:var(--space-3);background:var(--surface-sunken)}
+.quote{font-style:italic;color:var(--ink-2,var(--ink));padding-left:var(--space-3);border-left:3px solid var(--line-strong)}

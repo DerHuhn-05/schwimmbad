@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from './api';
-import { refreshPush } from './lib/push';
+import { api, type NotifyPrefs } from './api';
+import { enablePush, pushState, refreshPush, type PushState } from './lib/push';
 import { Icon, type IconName } from './components/Icon';
 import { Toast } from './components/ui';
-import { load } from './lib/storage';
+import { load, save } from './lib/storage';
 import { fmtCountdown } from './lib/format';
-import { AuthFlow, LocationOnboarding, SetNewPassword } from './screens/AuthScreens';
+import { AuthFlow, LocationOnboarding, NotifyOnboarding, SetNewPassword } from './screens/AuthScreens';
 import { BadgesScreen } from './screens/BadgesScreen';
 import { AddBathPage, BathPage, SearchPage } from './screens/BathScreens';
 import { CheckInFlow } from './screens/CheckInFlow';
@@ -13,6 +13,7 @@ import { CollectionScreen } from './screens/CollectionScreens';
 import { FriendsScreen, offerFriend } from './screens/FriendScreens';
 import { MapScreen } from './screens/MapScreen';
 import { LegalPage, ProfilePage } from './screens/ProfileScreens';
+import { AdminPage } from './screens/AdminScreens';
 import { LOCATION_ASKED, useApp, useNow, type Route, type Tab } from './state/app';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -30,6 +31,7 @@ function RouteView({ r }: { r: Route }) {
     case 'addBath': return <AddBathPage name={r.name} />;
     case 'profile': return <ProfilePage />;
     case 'legal': return <LegalPage doc={r.doc} onBack={app.pop} />;
+    case 'admin': return <AdminPage />;
   }
 }
 
@@ -88,6 +90,7 @@ function useOpenFromPush() {
       app.setFlow({ k: 'rate', bath: c.bath, existing: c });
     } else if (k === 'bath' && id) app.push({ kind: 'bath', id });
     else if (k === 'friends') app.setTab('friends');
+    else if (k === 'admin') app.push({ kind: 'admin' });
     else if (k === 'add' && id) {
       offerFriend(decodeURIComponent(id));
       app.setTab('friends');
@@ -96,6 +99,8 @@ function useOpenFromPush() {
     pending.current = null;
   }, [app.user, app.checkins, app.version]); // eslint-disable-line react-hooks/exhaustive-deps
 }
+
+const PUSH_ASKED = 'bahnfrei-push-asked';
 
 export function App() {
   const app = useApp();
@@ -108,6 +113,38 @@ export function App() {
   }, [app.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Standort-Erklärung einmal nach der Anmeldung; „Später“ gilt nur für diese Sitzung
   const [onboarding, setOnboarding] = useState(() => !load(LOCATION_ASKED, false));
+  // Danach einmal je Gerät nach Mitteilungen fragen (solange sie aus sind); bei „needs-home“ wieder, sobald installiert
+  const [pushAsk, setPushAsk] = useState<PushState | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => {
+    if (!app.user) return;
+    const asked = load<string | null>(PUSH_ASKED, null);
+    pushState().then((st) => {
+      if ((st === 'off' && asked !== 'off') || (st === 'needs-home' && !asked)) setPushAsk(st);
+    }).catch(() => {});
+  }, [app.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closePushAsk = () => {
+    if (pushAsk) save(PUSH_ASKED, pushAsk);
+    setPushAsk(null);
+  };
+  const allowPush = async () => {
+    setPushBusy(true);
+    try {
+      const st = await enablePush();
+      if (st === 'on') {
+        const all = Object.fromEntries(Object.keys(app.user!.notif).map((k) => [k, true])) as unknown as NotifyPrefs;
+        app.setUser(await api.updateUser({ notif: all }));
+        app.notify('Mitteilungen sind eingeschaltet – alle Arten aktiv.', 'success');
+      } else if (st === 'denied') {
+        app.notify('Du hast Mitteilungen abgelehnt. Erlauben kannst du sie später in den Einstellungen deines Geräts.', 'error');
+      }
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      setPushBusy(false);
+      closePushAsk();
+    }
+  };
   // über den Link „Passwort zurücksetzen“ gekommen (siehe index.html)
   const [recovery, setRecovery] = useState(() => !!(window as Window & { __bahnfreiRecovery?: boolean }).__bahnfreiRecovery);
 
@@ -134,6 +171,8 @@ export function App() {
     );
   } else if (onboarding && app.location.status === 'off') {
     body = <LocationOnboarding onAllow={() => (app.requestLocation(), setOnboarding(false))} onLater={() => setOnboarding(false)} />;
+  } else if (pushAsk) {
+    body = <NotifyOnboarding needsHome={pushAsk === 'needs-home'} busy={pushBusy} onAllow={allowPush} onLater={closePushAsk} />;
   } else {
     body = (
       <>

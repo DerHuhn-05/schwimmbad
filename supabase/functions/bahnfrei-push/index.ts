@@ -53,6 +53,7 @@ const TEXT: Record<string, (d: Note['data']) => [string, string]> = {
 /** Wohin ein Tipp auf die Mitteilung führt (die App liest ?open=…) */
 function target(n: Note) {
   if (n.kind.startsWith('friend_')) return `${APP_URL}?open=friends`;
+  if (n.kind === 'review') return `${APP_URL}?open=admin`;
   if (n.kind === 'incomplete') return `${APP_URL}?open=checkin:${n.data.checkin_id}`;
   if (n.data.bath_id) return `${APP_URL}?open=bath:${n.data.bath_id}`;
   return APP_URL;

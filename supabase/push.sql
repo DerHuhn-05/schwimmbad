@@ -141,10 +141,10 @@ drop trigger if exists bahnfrei_notify_suggestion on public.bahnfrei_suggestions
 create trigger bahnfrei_notify_suggestion after insert or update on public.bahnfrei_suggestions
   for each row execute function public.bahnfrei_trg_notify_suggestion();
 
--- Korrektur aus dem Grundschema: Admin-Rechte im SQL-Editor vergeben können (aus der App weiterhin nie)
+-- Admin-Rechte: im SQL-Editor immer; aus der App nur durch einen Admin (gleich wie admin.sql)
 create or replace function public.bahnfrei_settings_guard() returns trigger language plpgsql as $$
 begin
-  if auth.uid() is not null then new.is_admin := old.is_admin; end if;
+  if auth.uid() is not null and not public.bahnfrei_is_admin() then new.is_admin := old.is_admin; end if;
   new.user_id := old.user_id;
   return new;
 end $$;

@@ -19,6 +19,7 @@ export function ProfilePage() {
   const u = app.user!;
   const [home, setHome] = useState(u.homeCity);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmOut, setConfirmOut] = useState(false);
   const names = MAIN_TYPES.map((t) => BATH_TYPES[t].name);
 
   const update = async (patch: Parameters<typeof api.updateUser>[0]) => {
@@ -90,15 +91,34 @@ export function ProfilePage() {
         <p className="foot" style={{ margin: 0 }}>Welche Mitteilungen du bekommst, stellst du hier ein. Hinweise, nur weil du in der Nähe eines Bades bist, gibt es bewusst nicht.</p>
 
 
+        {u.isAdmin && (
+          <>
+            <span className="cap">Admin</span>
+            <div className="list">
+              <button className="li" onClick={() => app.push({ kind: 'admin' })}><Icon name="shield" /><span className="grow">Admin-Bereich</span><Icon name="chev" className="chev" /></button>
+            </div>
+            <p className="foot" style={{ margin: 0 }}>Vorschläge prüfen, Admins verwalten. Bäder bearbeitest du direkt auf der Bad-Seite.</p>
+          </>
+        )}
+
         <span className="cap">Konto</span>
         <div className="list">
           <button className="li" onClick={exportData}><Icon name="share" /><span className="grow">Daten exportieren (JSON)</span><Icon name="chev" className="chev" /></button>
           <button className="li" onClick={() => app.push({ kind: 'legal', doc: 'impressum' })}><Icon name="flag" /><span className="grow">Impressum</span><Icon name="chev" className="chev" /></button>
           <button className="li" onClick={() => app.push({ kind: 'legal', doc: 'datenschutz' })}><Icon name="lock" /><span className="grow">Datenschutzerklärung</span><Icon name="chev" className="chev" /></button>
           <button className="li" onClick={() => app.push({ kind: 'legal', doc: 'agb' })}><Icon name="pen" /><span className="grow">Nutzungsbedingungen</span><Icon name="chev" className="chev" /></button>
-          <button className="li" onClick={signOut}><Icon name="back" /><span className="grow">Abmelden</span></button>
-          <button className="li" onClick={() => setConfirmDelete(true)} style={{ color: 'var(--lane-ink)' }}><Icon name="trash" /><span className="grow">Konto löschen</span></button>
+          <button className="li" onClick={() => (setConfirmOut(true), setConfirmDelete(false))}><Icon name="logout" /><span className="grow">Abmelden</span></button>
+          <button className="li" onClick={() => (setConfirmDelete(true), setConfirmOut(false))} style={{ color: 'var(--lane-ink)' }}><Icon name="trash" /><span className="grow">Konto löschen</span></button>
         </div>
+        {confirmOut && (
+          <Confirm
+            text="Möchtest du dich wirklich abmelden? Deine Check-ins bleiben gespeichert, du kannst dich jederzeit wieder anmelden."
+            action="Abmelden"
+            icon="logout"
+            onConfirm={signOut}
+            onCancel={() => setConfirmOut(false)}
+          />
+        )}
         {confirmDelete && (
           <Confirm
             text="Dein Konto wird mit allen Check-ins, Bewertungen und Fotos gelöscht. Das lässt sich nicht rückgängig machen."

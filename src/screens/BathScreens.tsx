@@ -87,6 +87,7 @@ export function BathPage({ id }: { id: string }) {
   const app = useApp();
   const [b, setB] = useState<BathDetail | null | undefined>(undefined);
   const [suggest, setSuggest] = useState<SuggestionKind | null>(null);
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     api.bath(id).then((d) => {
       setB(d);
@@ -198,8 +199,11 @@ export function BathPage({ id }: { id: string }) {
       )}
 
       <div className="section">
-        <span className="cap">Daten stimmen nicht?</span>
+        <span className="cap">{app.user?.isAdmin ? 'Daten bearbeiten' : 'Daten stimmen nicht?'}</span>
         <div className="list">
+          {app.user?.isAdmin && (
+            <button className="li" onClick={() => setEditing(true)}><Icon name="shield" /><span className="grow">Bad bearbeiten (Admin)</span><Icon name="chev" className="chev" /></button>
+          )}
           <button className="li" onClick={() => setSuggest('change')}><Icon name="pen" /><span className="grow">Änderung vorschlagen</span><Icon name="chev" className="chev" /></button>
           <button className="li" onClick={() => setSuggest('seasonal_closed')}><Icon name="calendar" /><span className="grow">Als saisonal geschlossen melden</span><Icon name="chev" className="chev" /></button>
           <button className="li" onClick={() => setSuggest('closed')} style={{ color: 'var(--lane-ink)' }}><Icon name="alert" /><span className="grow">Als dauerhaft geschlossen melden</span></button>
@@ -207,7 +211,67 @@ export function BathPage({ id }: { id: string }) {
         <p className="foot" style={{ margin: 0 }}>Bad-Daten © OpenStreetMap-Mitwirkende (ODbL)</p>
       </div>
       {suggest && <SuggestSheet bath={b} kind={suggest} onClose={() => setSuggest(null)} />}
+      {editing && <EditBathSheet bath={b} onClose={() => setEditing(false)} />}
     </Page>
+  );
+}
+
+const STATUS: [Bath['status'], string][] = [['open', 'Geöffnet'], ['seasonal_closed', 'Saisonal geschlossen'], ['closed', 'Dauerhaft geschlossen']];
+
+/** Nur für Admins: Bad direkt ändern, ohne Vorschlag. */
+function EditBathSheet({ bath, onClose }: { bath: Bath; onClose: () => void }) {
+  const app = useApp();
+  const [name, setName] = useState(bath.name);
+  const [type, setType] = useState<BathType>(bath.type);
+  const [city, setCity] = useState(bath.city);
+  const [access, setAccess] = useState(bath.access ?? '');
+  const [seasonal, setSeasonal] = useState(bath.seasonal);
+  const [status, setStatus] = useState(bath.status);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!name.trim()) return app.notify('Der Name darf nicht leer sein.', 'error');
+    setBusy(true);
+    try {
+      await api.updateBath(bath.id, { name, type, city, access, seasonal, status });
+      app.notify('Gespeichert', 'success');
+      app.bump();
+      onClose();
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+      setBusy(false);
+    }
+  };
+  const labels = STATUS.map(([, l]) => l);
+  return (
+    <Sheet label="Bad bearbeiten" onClose={onClose} foot={<button className="btn btn-secondary btn-block pr" disabled={busy} onClick={save}>{busy ? 'Speichert …' : 'Speichern'}</button>}>
+      <h2 className="title-2">Bad bearbeiten</h2>
+      <div className="field">
+        <label className="label" htmlFor="e-n">Name</label>
+        <input className="input" id="e-n" value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="field">
+        <div className="label">Badtyp</div>
+        <TypeChips value={type} onChange={setType} />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="e-c">Ort</label>
+        <input className="input" id="e-c" value={city} onChange={(e) => setCity(e.target.value)} />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="e-a">Zugang</label>
+        <input className="input" id="e-a" value={access} placeholder="z. B. Nur für Vereinsmitglieder (leer = öffentlich)" onChange={(e) => setAccess(e.target.value)} />
+      </div>
+      <div className="field">
+        <div className="label">Status</div>
+        <Chips label="Status" options={labels} value={STATUS.find(([k]) => k === status)![1]} onChange={(l) => setStatus(STATUS[labels.indexOf(l)][0])} />
+      </div>
+      <div className="list">
+        <label className="li">
+          <span className="grow">Saisonal geöffnet</span>
+          <input type="checkbox" className="toggle" checked={seasonal} onChange={(e) => setSeasonal(e.target.checked)} />
+        </label>
+      </div>
+    </Sheet>
   );
 }
 

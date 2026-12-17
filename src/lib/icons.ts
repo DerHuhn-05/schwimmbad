@@ -1,6 +1,8 @@
 // Bahnfrei-Icon-Set: 24 × 24 pt, 1,75 pt Kontur, runde Enden. Farbe über currentColor.
 // Feste SVG-Pfade aus dem Design System, keine Nutzerdaten.
 export const ICONS = {
+ logout:'<path d="M10 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H10"/><path d="M14.5 7.5 19 12l-4.5 4.5M19 12H9.5"/>',
+ shield:'<path d="M12 3 5 5.8v5.4c0 4.3 2.9 8 7 9.8 4.1-1.8 7-5.5 7-9.8V5.8z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
  checkin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><path d="M8.5 10c1.2-1 2.3-1 3.5 0s2.3 1 3.5 0"/>',
  map:'<path d="M3 6.5 8.5 4l7 2.5L21 4v13.5L15.5 20l-7-2.5L3 20z"/><path d="M8.5 4v13.5M15.5 6.5V20"/>',
  pool:'<path d="M8 15V5a2 2 0 0 1 4 0"/><path d="M14 15V5a2 2 0 0 1 4 0"/><path d="M8 8h6M8 12h6"/><path d="M3 18c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 3-1.2 4.5 0 3 1.2 4.5 0"/>',

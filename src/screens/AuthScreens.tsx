@@ -232,3 +232,29 @@ export function LocationOnboarding({ onAllow, onLater }: { onAllow: () => void; 
     </div>
   );
 }
+
+/** Einmal beim Start: Mitteilungen erklären. „Einschalten“ fragt das Gerät und aktiviert alle Arten. */
+export function NotifyOnboarding({ needsHome, busy, onAllow, onLater }: { needsHome: boolean; busy: boolean; onAllow: () => void; onLater: () => void }) {
+  return (
+    <div className="onb">
+      <div className="onb-art" style={{ minHeight: 220 }}><BigIcon name="bell" /></div>
+      <div className="onb-body">
+        <h1 className="title-1">Mitteilungen</h1>
+        <ul>
+          <li>Wenn dir jemand eine Freundschaftsanfrage schickt oder sie annimmt.</li>
+          <li>Wenn Freunde einchecken.</li>
+          <li>Erinnerung, eine Bewertung zu ergänzen, und Neues zur Saison.</li>
+        </ul>
+        {needsHome ? (
+          <p className="foot" style={{ margin: 0 }}>Auf dem iPhone gehen Mitteilungen nur in der App auf dem Home-Bildschirm: Safari › Teilen › „Zum Home-Bildschirm“. Danach fragen wir hier noch einmal.</p>
+        ) : (
+          <p className="foot" style={{ margin: 0 }}>Danach fragt dein Gerät um Erlaubnis. Im Profil kannst du jede Art einzeln wieder ausschalten.</p>
+        )}
+        <div className="col" style={{ marginTop: 'auto', gap: 'var(--space-2)' }}>
+          {!needsHome && <button className="btn btn-secondary btn-block pr" autoFocus disabled={busy} onClick={onAllow}>{busy ? 'Einen Moment …' : 'Mitteilungen einschalten'}</button>}
+          <button className="btn btn-plain btn-block pr" onClick={onLater}>{needsHome ? 'Verstanden' : 'Später'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}

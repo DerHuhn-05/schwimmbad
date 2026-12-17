@@ -128,6 +128,34 @@ reset role; alter table storage.objects enable trigger protect_objects_delete; s
 select bahnfrei_remove_bath_cover('way/1') = '00000000-0000-0000-0000-00000000000c/covers/way_1-2.jpg' as cover_removed;
 select not has_function_privilege('anon', 'public.bahnfrei_set_bath_cover(text,text)', 'execute') as cover_not_anon;
 
+-- Admin: Cem kann sich nicht selbst befördern; Anna (Admin) befördert Ben, prüft Vorschläge
+update bahnfrei_profile_settings set is_admin = true where user_id = auth.uid();
+select not bahnfrei_is_admin() as self_promote_blocked;
+select pg_temp.expect_error($$select bahnfrei_set_admin('00000000-0000-0000-0000-00000000000c', true)$$, 'not_admin');
+insert into bahnfrei_suggestions (kind, bath_id, payload) values ('change', 'way/2', '{"name":"Stadionbad Müngersdorf","type":"frei","note":"Name"}');
+insert into bahnfrei_suggestions (kind, payload) values ('new_bath', '{"name":"Neues Bad","city":"Köln","type":"natur","point":{"lat":50.95,"lng":6.95}}');
+insert into bahnfrei_suggestions (kind, bath_id, payload) values ('closed', 'way/2', '{}');
+select pg_temp.expect_error($$select bahnfrei_review_suggestion((select id from bahnfrei_suggestions where kind = 'closed'), true)$$, 'not_admin');
+reset role; reset request.jwt.claim.sub; update bahnfrei_profile_settings set is_admin = true where user_id = '00000000-0000-0000-0000-00000000000a'; set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select bahnfrei_set_admin('00000000-0000-0000-0000-00000000000b', true);
+select count(*) = 2 as admins_listed from bahnfrei_admins();
+select count(*) = 3 as admin_sees_suggestions from bahnfrei_suggestions where status = 'pending';
+select bahnfrei_review_suggestion((select id from bahnfrei_suggestions where kind = 'change'), true) = 'way/2' as change_accepted;
+select name = 'Stadionbad Müngersdorf' as change_applied from bahnfrei_baths where id = 'way/2';
+select bahnfrei_review_suggestion((select id from bahnfrei_suggestions where kind = 'new_bath'), true, '{"name":"Neues Naturbad"}') like 'user/%' as new_bath_accepted;
+select name = 'Neues Naturbad' and country_code = 'DE' and type = 'natur' as new_bath_created from bahnfrei_baths where id like 'user/%';
+select bahnfrei_review_suggestion((select id from bahnfrei_suggestions where kind = 'closed'), false) is null as closed_rejected;
+select status = 'open' as reject_keeps_bath from bahnfrei_baths where id = 'way/2';
+select pg_temp.expect_error($$select bahnfrei_review_suggestion((select id from bahnfrei_suggestions where kind = 'closed'), true)$$, 'already_reviewed');
+update bahnfrei_baths set access = 'Nur Vereinsmitglieder' where id = 'way/1';
+select access = 'Nur Vereinsmitglieder' as admin_edits_bath from bahnfrei_baths where id = 'way/1';
+select bahnfrei_set_admin('00000000-0000-0000-0000-00000000000a', false);
+select not bahnfrei_is_admin() as admin_revoked_self;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.expect_error($$select bahnfrei_set_admin('00000000-0000-0000-0000-00000000000b', false)$$, 'last_admin');
+select not has_function_privilege('anon', 'public.bahnfrei_set_admin(uuid,boolean)', 'execute') as set_admin_not_anon;
+
 -- Ausstattung: ab 3 Personen übernehmen
 reset role;
 insert into bahnfrei_checkins (user_id, bath_id, req, feats, created_at) values

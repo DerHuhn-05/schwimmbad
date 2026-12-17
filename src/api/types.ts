@@ -181,6 +181,25 @@ export interface SignUpData {
 
 export type SuggestionKind = 'new_bath' | 'change' | 'seasonal_closed' | 'closed';
 
+export interface Suggestion {
+  id: string;
+  kind: SuggestionKind;
+  /** name, type, city, note, point {lat, lng} – je nach Art */
+  payload: Record<string, unknown>;
+  at: string;
+  by: string;
+  bath: Bath | null;
+}
+
+export interface BathPatch {
+  name?: string;
+  type?: BathType;
+  city?: string;
+  access?: string;
+  seasonal?: boolean;
+  status?: Bath['status'];
+}
+
 export interface Bounds {
   west: number;
   south: number;
@@ -228,6 +247,14 @@ export interface Api {
   reportPhoto(photoId: string, reason: ReportReason): Promise<void>;
 
   friends(): Promise<Friends>;
+
+  // Admin
+  admins(): Promise<PublicProfile[]>;
+  setAdmin(userId: string, on: boolean): Promise<void>;
+  pendingSuggestions(): Promise<Suggestion[]>;
+  /** annehmen (übernimmt die Änderung, changes überschreibt Felder) oder ablehnen; gibt die Bad-ID zurück */
+  reviewSuggestion(id: string, accept: boolean, changes?: Record<string, unknown>): Promise<string | null>;
+  updateBath(id: string, patch: BathPatch): Promise<void>;
   /** Benutzer, deren Name mit q beginnt (ohne dich), höchstens 15 */
   searchUsers(q: string): Promise<PublicProfile[]>;
   /** Anfrage senden; hat die Person dir schon eine geschickt, wird sie angenommen. Ergebnis: 'sent' | 'accepted' */

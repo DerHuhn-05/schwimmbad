@@ -12,7 +12,8 @@ export type Route =
   | { kind: 'search' }
   | { kind: 'addBath'; name?: string }
   | { kind: 'profile' }
-  | { kind: 'legal'; doc: 'impressum' | 'datenschutz' | 'agb' };
+  | { kind: 'legal'; doc: 'impressum' | 'datenschutz' | 'agb' }
+  | { kind: 'admin' };
 
 export type LocStatus = 'off' | 'asking' | 'ok' | 'denied' | 'unavailable';
 

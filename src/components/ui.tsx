@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { BATH_TYPES, type Bath } from '../api';
 import { countryName, fmtDist, nf } from '../lib/format';
 import { Icon } from './Icon';
+import type { IconName } from '../lib/icons';
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -292,12 +293,12 @@ export function PoolArt({ bath }: { bath: Bath }) {
 }
 
 /** Eigene Bestätigung statt confirm(): zeigt den Text und zwei Knöpfe. */
-export function Confirm({ text, action, onConfirm, onCancel }: { text: string; action: string; onConfirm: () => void; onCancel: () => void }) {
+export function Confirm({ text, action, onConfirm, onCancel, icon = 'trash' }: { text: string; action: string; onConfirm: () => void; onCancel: () => void; icon?: IconName }) {
   return (
     <div className="card flat col" style={{ background: 'var(--surface-sunken)' }}>
       <p style={{ margin: 0 }}>{text}</p>
       <button className="btn btn-primary btn-block pr" onClick={onConfirm}>
-        <Icon name="trash" />
+        <Icon name={icon} />
         {action}
       </button>
       <button className="btn btn-plain btn-block pr" onClick={onCancel}>Abbrechen</button>

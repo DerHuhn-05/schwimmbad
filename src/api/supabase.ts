@@ -3,7 +3,7 @@ import type { LatLon } from '../lib/geo';
 import { COUNTRY_BELOW_ZOOM, GROUP_PX } from '../map/zoom';
 import {
   ApiError,
-  type Api, type Bath, type BathCover, type BathDetail, type BathType, type Bounds, type CheckIn, type CheckInRefusal, type FeedItem,
+  type Api, type Bath, type BathCover, type BathPatch, type Suggestion, type BathDetail, type BathType, type Bounds, type CheckIn, type CheckInRefusal, type FeedItem,
   type Friends, type GridCell, type NearbyBath, type NotifyPrefs, type Photo, type PublicProfile, type Rating, type Reaction,
   type ReportReason, type SignUpData, type SuggestionKind, type User,
 } from './types';
@@ -50,6 +50,10 @@ function translate(msg: string): string {
   if (/rate limit|only request this after|security purposes/i.test(msg)) return 'Gerade wurden zu viele E-Mails verschickt. Versuch es in ein paar Minuten noch einmal.';
   if (/Could not find the (table|function)|relation .* does not exist|PGRST20[25]/i.test(msg)) return 'Die Datenbank ist noch nicht eingerichtet (supabase/schema.sql fehlt). Siehe README.';
   if (/mime type|payload too large|exceeded the maximum/i.test(msg)) return 'Dieses Bild können wir nicht speichern. Versuch ein anderes Foto.';
+  if (/not_admin/.test(msg)) return 'Das dürfen nur Admins.';
+  if (/last_admin/.test(msg)) return 'Es muss mindestens einen Admin geben.';
+  if (/already_reviewed/.test(msg)) return 'Diesen Vorschlag hat schon jemand geprüft.';
+  if (/no_position/.test(msg)) return 'Zu diesem Bad gibt es keinen Standort. Annehmen geht nicht – lehn den Vorschlag ab.';
   if (/Zeitüberschreitung|timeout|AbortError/i.test(msg)) return 'Der Server antwortet gerade nicht. Prüf deine Verbindung und versuch es noch einmal.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Keine Verbindung. Prüf dein Internet und versuch es noch einmal.';
   return msg;
@@ -381,6 +385,47 @@ export class SupabaseApi implements Api {
       for (const f of out.friends) f.bathCount = per.get(f.id)?.size ?? 0;
     }
     return out;
+  }
+
+  // ---------- Admin ----------
+
+  async admins(): Promise<PublicProfile[]> {
+    const rows = must(await this.sb.rpc('bahnfrei_admins')) as Row[];
+    return rows.map((r) => ({ id: r.id, username: r.username }));
+  }
+
+  async setAdmin(userId: string, on: boolean) {
+    must(await this.sb.rpc('bahnfrei_set_admin', { p_user: userId, p_on: on }));
+    if (userId === this.me?.id && this.me) this.me = { ...this.me, isAdmin: on };
+  }
+
+  async pendingSuggestions(): Promise<Suggestion[]> {
+    const rows = must(await this.sb.from('bahnfrei_suggestions')
+      .select('id, kind, bath_id, payload, created_at, profiles:bahnfrei_profiles(username), baths:bahnfrei_baths(*)')
+      .eq('status', 'pending').order('created_at').limit(200)) as Row[];
+    return rows.map((r) => ({
+      id: r.id, kind: r.kind, payload: r.payload ?? {}, at: r.created_at, by: r.profiles?.username ?? '?',
+      bath: r.baths ? toBath(r.baths) : null,
+    }));
+  }
+
+  async reviewSuggestion(id: string, accept: boolean, changes: Record<string, unknown> = {}) {
+    const { data, error } = await this.sb.rpc('bahnfrei_review_suggestion', { p_id: id, p_accept: accept, p_changes: changes });
+    fail(error);
+    return (data as string | null) ?? null;
+  }
+
+  async updateBath(id: string, patch: BathPatch) {
+    const row: Row = { updated_at: new Date().toISOString() };
+    if (patch.name !== undefined) row.name = patch.name.trim();
+    if (patch.type !== undefined) row.type = patch.type;
+    if (patch.city !== undefined) row.city = patch.city.trim() || null;
+    if (patch.access !== undefined) row.access = patch.access.trim() || null;
+    if (patch.seasonal !== undefined) row.seasonal = patch.seasonal;
+    if (patch.status !== undefined) row.status = patch.status;
+    const { data, error } = await this.sb.from('bahnfrei_baths').update(row).eq('id', id).select('id');
+    fail(error);
+    if (!data?.length) throw new Error('Das dürfen nur Admins.');
   }
 
   async searchUsers(q: string): Promise<PublicProfile[]> {
