@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import maplibregl, { type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { BATH_TYPES, type Bath, type BathType, type Bounds } from '../api';
+import { BATH_TYPES, type Bath, type BathType, type Bounds, type GridCell } from '../api';
 import { ICONS } from '../lib/icons';
 import type { LatLon } from '../lib/geo';
 import { brandStyle, currentTheme, fallbackStyle, onThemeChange } from './style';
@@ -13,6 +13,8 @@ export interface MapView {
 
 interface Props {
   baths: Bath[];
+  /** Übersicht beim Herauszoomen: gezählte Bäder je Rasterzelle */
+  grid?: GridCell[];
   visited: Set<string>;
   selected: string | null;
   shape: GeoJSON.Geometry | null;
@@ -23,6 +25,14 @@ interface Props {
   onSelect: (id: string | null) => void;
   onMove: (bounds: Bounds, view: MapView) => void;
   zoomRef?: React.MutableRefObject<{ zoomIn: () => void; zoomOut: () => void } | null>;
+}
+
+const short = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace('.', ',')}k` : String(n));
+function gridGeoJSON(cells: GridCell[]): GeoJSON.FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: cells.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { n: c.n, label: short(c.n) } })),
+  };
 }
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -104,13 +114,13 @@ function badgeImage(type: BathType, visited: boolean, c: { halo: string; grey: s
 }
 
 /** Karte mit Bädern als Badtyp-Abzeichen (besucht = gefüllt), Sammel-Markern mit Zahl und der Fläche des gewählten Bades. */
-export default function BathMap({ baths, visited, selected, shape, me, view, flyTo, onSelect, onMove, zoomRef }: Props) {
+export default function BathMap({ baths, grid = [], visited, selected, shape, me, view, flyTo, onSelect, onMove, zoomRef }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<MLMap | null>(null);
   const ready = useRef(false);
   const meMarker = useRef<maplibregl.Marker | null>(null);
-  const latest = useRef({ baths, visited, selected, shape, onSelect, onMove });
-  latest.current = { baths, visited, selected, shape, onSelect, onMove };
+  const latest = useRef({ baths, grid, visited, selected, shape, onSelect, onMove });
+  latest.current = { baths, grid, visited, selected, shape, onSelect, onMove };
 
   useEffect(() => {
     let theme = currentTheme();
@@ -154,6 +164,16 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
       m.addSource('shape', { type: 'geojson', data: sh ? { type: 'Feature', geometry: sh, properties: {} } : EMPTY });
       m.addLayer({ id: 'shape-fill', type: 'fill', source: 'shape', paint: { 'fill-color': bright, 'fill-opacity': 0.2 } });
       m.addLayer({ id: 'shape-line', type: 'line', source: 'shape', paint: { 'line-color': bright, 'line-width': 2 } });
+      // Übersicht: weich leuchtende Zahlenkreise, unter den eigenen Pins
+      m.addSource('grid', { type: 'geojson', data: gridGeoJSON(latest.current.grid) });
+      const r: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 13, 10, 20, 40, 30, 120, 40];
+      m.addLayer({ id: 'grid-halo', type: 'circle', source: 'grid', paint: { 'circle-color': bright, 'circle-opacity': 0.22, 'circle-radius': ['+', r, 7], 'circle-blur': 0.4 } });
+      m.addLayer({ id: 'grid', type: 'circle', source: 'grid', paint: { 'circle-color': pool, 'circle-stroke-color': surface, 'circle-stroke-width': 2.5, 'circle-radius': r } });
+      m.addLayer({
+        id: 'grid-count', type: 'symbol', source: 'grid',
+        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['get', 'n'], 1, 12, 1000, 14], 'text-allow-overlap': true },
+        paint: { 'text-color': '#ffffff' },
+      });
       m.addSource('baths', { type: 'geojson', data: bathsGeoJSON(bs, vs, sel), cluster: true, clusterRadius: 44, clusterMaxZoom: 12 });
       m.addLayer({
         id: 'clusters', type: 'circle', source: 'baths', filter: ['has', 'point_count'],
@@ -191,12 +211,16 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
       const z = await (m.getSource('baths') as GeoJSONSource).getClusterExpansionZoom(f.properties!.cluster_id);
       m.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: z + 0.5 });
     });
+    m.on('click', 'grid', (e) => {
+      const f = e.features![0];
+      m.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: Math.max(m.getZoom() + 2.5, 7.2) });
+    });
     m.on('click', 'pins', (e) => latest.current.onSelect(e.features![0].properties!.id));
     m.on('click', (e) => {
       if (!m.getLayer('pins')) return;
-      if (!m.queryRenderedFeatures(e.point, { layers: ['pins', 'clusters'] }).length) latest.current.onSelect(null);
+      if (!m.queryRenderedFeatures(e.point, { layers: ['pins', 'clusters', 'grid'] }).length) latest.current.onSelect(null);
     });
-    for (const l of ['pins', 'clusters']) {
+    for (const l of ['pins', 'clusters', 'grid']) {
       m.on('mouseenter', l, () => (m.getCanvas().style.cursor = 'pointer'));
       m.on('mouseleave', l, () => (m.getCanvas().style.cursor = ''));
     }
@@ -213,6 +237,10 @@ export default function BathMap({ baths, visited, selected, shape, me, view, fly
   useEffect(() => {
     if (ready.current) (map.current?.getSource('baths') as GeoJSONSource | undefined)?.setData(bathsGeoJSON(baths, visited, selected));
   }, [baths, visited, selected]);
+
+  useEffect(() => {
+    if (ready.current) (map.current?.getSource('grid') as GeoJSONSource | undefined)?.setData(gridGeoJSON(grid));
+  }, [grid]);
 
   useEffect(() => {
     if (ready.current) (map.current?.getSource('shape') as GeoJSONSource | undefined)?.setData(shape ? { type: 'Feature', geometry: shape, properties: {} } : EMPTY);

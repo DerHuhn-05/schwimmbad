@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { api, BATH_TYPES, MAIN_TYPES, type Bath, type BathDetail, type BathType, type Bounds } from '../api';
+import { api, BATH_TYPES, MAIN_TYPES, type Bath, type BathDetail, type BathType, type Bounds, type GridCell } from '../api';
 import { Icon, Mark } from '../components/Icon';
 import { BathMeta, MiniStars, Sheet, Spinner, TypeIcon } from '../components/ui';
 import { fmtDist } from '../lib/format';
@@ -13,8 +13,10 @@ const BathMap = lazy(() => import('../map/BathMap'));
 
 const VIEW = 'bahnfrei-map-view';
 const FILTERS = 'bahnfrei-map-filters';
-/** Unterhalb dieser Zoomstufe nur eigene Sammlung und Merkliste zeigen (sonst zu viele Pins) */
+/** Unterhalb dieser Zoomstufe statt einzelner Pins die Übersicht (Bäder je Rasterzelle gezählt) */
 const MIN_ZOOM_ALL = 7;
+/** Rastergröße in Grad: etwa 64 Pixel auf dem Bildschirm, wie die Sammelkreise */
+const gridCell = (zoom: number) => 90 / 2 ** zoom;
 
 interface Filters {
   types: BathType[];
@@ -25,11 +27,15 @@ interface Filters {
 export function MapScreen() {
   const app = useApp();
   const [loaded, setLoaded] = useState<Bath[]>([]);
+  const [grid, setGrid] = useState<GridCell[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<BathDetail | null>(null);
   const [filters, setFilters] = useState<Filters>(() => load(FILTERS, { types: [], unvisited: false, saved: false }));
   const [fly, setFly] = useState<{ center: { lat: number; lon: number }; zoom: number; n: number } | null>(null);
   const [list, setList] = useState(false);
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
+  const lastMove = useRef<{ b: Bounds; v: MapView } | null>(null);
   const zoomRef = useRef<{ zoomIn: () => void; zoomOut: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const visited = useMemo(() => new Set(app.checkins.map((c) => c.bath.id)), [app.checkins]);
@@ -50,11 +56,18 @@ export function MapScreen() {
   }, [app.location.pos]);
 
   const onMove = (b: Bounds, v: MapView) => {
+    lastMove.current = { b, v };
     save(VIEW, v);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      if (v.zoom < MIN_ZOOM_ALL) return setLoaded([]);
+      if (v.zoom < MIN_ZOOM_ALL) {
+        setLoaded([]);
+        // Ohne die Funktion (map-overview.sql noch nicht ausgeführt) bleibt es bei der eigenen Sammlung
+        api.bathGrid(b, gridCell(Math.floor(v.zoom)), filtersRef.current.types).then(setGrid).catch(() => setGrid([]));
+        return;
+      }
       api.bathsInBounds(b).then((list) => {
+        setGrid([]);
         setLoaded(list);
         app.remember(list);
       }).catch((e) => app.notify(e.message, 'error'));
@@ -78,6 +91,9 @@ export function MapScreen() {
     setFilters(f);
     save(FILTERS, f);
     setSelected(null);
+    // Übersicht mit dem neuen Badtyp-Filter neu zählen
+    const m = lastMove.current;
+    if (m && m.v.zoom < MIN_ZOOM_ALL) api.bathGrid(m.b, gridCell(Math.floor(m.v.zoom)), f.types).then(setGrid).catch(() => setGrid([]));
   };
 
   useEffect(() => {
@@ -93,6 +109,7 @@ export function MapScreen() {
       <Suspense fallback={<div className="map"><Spinner label="Karte lädt" /></div>}>
         <BathMap
           baths={shown}
+          grid={filters.saved ? [] : grid}
           visited={visited}
           selected={selected}
           shape={detail?.shape ?? null}

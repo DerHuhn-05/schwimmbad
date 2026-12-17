@@ -3,7 +3,7 @@ import type { LatLon } from '../lib/geo';
 import {
   ApiError,
   type Api, type Bath, type BathDetail, type BathType, type Bounds, type CheckIn, type CheckInRefusal, type FeedItem,
-  type Friends, type NearbyBath, type NotifyPrefs, type Photo, type PublicProfile, type Rating, type Reaction,
+  type Friends, type GridCell, type NearbyBath, type NotifyPrefs, type Photo, type PublicProfile, type Rating, type Reaction,
   type ReportReason, type SignUpData, type SuggestionKind, type User,
 } from './types';
 
@@ -207,6 +207,12 @@ export class SupabaseApi implements Api {
   async bathsInBounds(b: Bounds) {
     const rows = must(await this.sb.rpc('bahnfrei_baths_in_bbox', { w: b.west, s: b.south, e: b.east, n: b.north })) as Row[];
     return rows.map(toBath);
+  }
+
+  async bathGrid(b: Bounds, cell: number, types: BathType[] = []): Promise<GridCell[]> {
+    const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
+    const rows = must(await this.sb.rpc('bahnfrei_bath_grid', { w: c(b.west, 180), s: c(b.south, 85), e: c(b.east, 180), n: c(b.north, 85), cell, types: types.length ? types : null })) as Row[];
+    return rows.map((r) => ({ lat: r.lat, lon: r.lng, n: r.cnt }));
   }
 
   async bathsByIds(ids: string[]) {
