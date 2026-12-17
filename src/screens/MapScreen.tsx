@@ -60,19 +60,28 @@ export function MapScreen() {
     save(VIEW, v);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      if (v.zoom < MIN_ZOOM_ALL) {
-        setLoaded([]);
-        // Ohne die Funktion (map-overview.sql noch nicht ausgeführt) bleibt es bei der eigenen Sammlung
-        api.bathOverview(b, overviewZoom(v.zoom), filtersRef.current.types).then(setGrid).catch(() => setGrid([]));
-        return;
-      }
-      api.bathsInBounds(b).then((list) => {
-        setGrid([]);
-        setLoaded(list);
-        app.remember(list);
-      }).catch((e) => app.notify(e.message, 'error'));
+      if (v.zoom < MIN_ZOOM_ALL) loadOverview(b, v.zoom, filtersRef.current.types);
+      else loadPins(b);
     }, 250);
   };
+
+  const loadPins = (b: Bounds) =>
+    api.bathsInBounds(b).then((list) => {
+      setGrid([]);
+      setLoaded(list);
+      app.remember(list);
+    }).catch((e) => app.notify(e.message, 'error'));
+
+  // Übersicht vom Server; klappt sie nicht (z. B. map-overview.sql noch nicht ausgeführt),
+  // einfach die Bäder im Ausschnitt laden – die Karte fasst sie dann selbst zusammen.
+  const loadOverview = (b: Bounds, zoom: number, types: BathType[]) =>
+    api.bathOverview(b, overviewZoom(zoom), types).then((cells) => {
+      setLoaded([]);
+      setGrid(cells);
+    }).catch((e) => {
+      console.warn('Kartenübersicht nicht verfügbar, lade Bäder direkt', e);
+      loadPins(b);
+    });
 
   const shown = useMemo(() => {
     const all = new Map(loaded.map((b) => [b.id, b]));
@@ -93,7 +102,7 @@ export function MapScreen() {
     setSelected(null);
     // Übersicht mit dem neuen Badtyp-Filter neu zählen
     const m = lastMove.current;
-    if (m && m.v.zoom < MIN_ZOOM_ALL) api.bathOverview(m.b, overviewZoom(m.v.zoom), f.types).then(setGrid).catch(() => setGrid([]));
+    if (m && m.v.zoom < MIN_ZOOM_ALL) loadOverview(m.b, m.v.zoom, f.types);
   };
 
   useEffect(() => {
