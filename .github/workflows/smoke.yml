@@ -1,0 +1,20 @@
+# Öffnet die veröffentlichte App in einem Browser und protokolliert Fehler beim Start.
+# Läuft nach jeder Veröffentlichung und von Hand.
+name: App-Start prüfen
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Web-App veröffentlichen']
+    types: [completed]
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - run: node scripts/smoke.mjs "https://derhuhn-05.github.io/schwimmbad/?t=$GITHUB_RUN_ID"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: screenshots, path: 'smoke-*.png' }
