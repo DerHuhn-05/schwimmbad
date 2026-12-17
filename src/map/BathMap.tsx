@@ -51,6 +51,9 @@ function gridGeoJSON(cells: GridCell[]): GeoJSON.FeatureCollection {
   };
 }
 
+/** Ab dieser Zoomstufe jedes Bad einzeln, keine Sammelkreise mehr */
+export const UNCLUSTER_ZOOM = 10;
+
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const css = (v: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || fallback;
 
@@ -118,7 +121,7 @@ function badgeImage(type: BathType, visited: boolean, c: { halo: string; grey: s
     ctx.arc(S / 2, S / 2, S / 2 - 3 * RATIO, 0, Math.PI * 2);
     ctx.fillStyle = c.pool;
     ctx.fill();
-    ring(2.5 * RATIO, '#ffffff');
+    ring(2.5 * RATIO, c.halo); // Rand in Flächenfarbe: hell weiß, dunkel Nachtblau
     symbol(2, '#ffffff');
   } else {
     ring(5 * RATIO, c.halo);
@@ -196,7 +199,7 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
         layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-offset': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, ['literal', [0, 1.4]], 70, ['literal', [0, 2.7]]], 'text-anchor': 'top', 'text-allow-overlap': false, 'text-optional': true },
         paint: { 'text-color': css('--ink', '#0b1b33'), 'text-halo-color': surface, 'text-halo-width': 1.6 },
       });
-      m.addSource('baths', { type: 'geojson', data: bathsGeoJSON(bs, vs, sel), cluster: true, clusterRadius: 44, clusterMaxZoom: 12 });
+      m.addSource('baths', { type: 'geojson', data: bathsGeoJSON(bs, vs, sel), cluster: true, clusterRadius: 44, clusterMaxZoom: UNCLUSTER_ZOOM - 1 });
       m.addLayer({
         id: 'clusters', type: 'circle', source: 'baths', filter: ['has', 'point_count'],
         paint: { 'circle-color': pool, 'circle-stroke-color': surface, 'circle-stroke-width': 3, 'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 100, 26] },
@@ -211,14 +214,17 @@ export default function BathMap({ baths, grid = [], visited, selected, shape, me
       for (const t of Object.keys(BATH_TYPES) as BathType[]) {
         for (const v of [0, 1]) {
           const id = `bath-${t}-${v}`;
-          if (!m.hasImage(id)) m.addImage(id, badgeImage(t, !!v, colors), { pixelRatio: RATIO });
+          // nach einem Hell/Dunkel-Wechsel neu zeichnen, sonst bleibt der alte Rand
+          if (m.hasImage(id)) m.removeImage(id);
+          m.addImage(id, badgeImage(t, !!v, colors), { pixelRatio: RATIO });
         }
       }
       m.addLayer({
         id: 'pins', type: 'symbol', source: 'baths', filter: ['!', ['has', 'point_count']],
         layout: {
           'icon-image': ['concat', 'bath-', ['get', 't'], '-', ['to-string', ['get', 'v']]],
-          'icon-size': ['case', ['==', ['get', 'sel'], 1], 1.3, 1],
+          // weiter draußen etwas kleiner, damit die einzelnen Bäder nicht ineinanderlaufen
+          'icon-size': ['interpolate', ['linear'], ['zoom'], UNCLUSTER_ZOOM - 1, ['case', ['==', ['get', 'sel'], 1], 1.05, 0.72], 13, ['case', ['==', ['get', 'sel'], 1], 1.3, 1]],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
           // ausgewähltes Bad obenauf
