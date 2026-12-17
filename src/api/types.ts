@@ -212,6 +212,10 @@ export interface Api {
   undoCheckIn(id: string): Promise<void>;
   uploadPhoto(checkinId: string, photo: Blob): Promise<Photo>;
   deletePhoto(photo: Photo): Promise<void>;
+  /** Dein eigenes Titelbild für ein Bad (nur du siehst es), als kurzlebige Adresse */
+  bathCover(bathId: string): Promise<string | null>;
+  setBathCover(bathId: string, image: Blob): Promise<string>;
+  removeBathCover(bathId: string): Promise<void>;
   reportPhoto(photoId: string, reason: ReportReason): Promise<void>;
 
   friends(): Promise<Friends>;

@@ -197,6 +197,8 @@ export class SupabaseApi implements Api {
     // Erst die Bilddateien über die Speicher-Schnittstelle löschen, dann das Konto (löscht den Rest)
     const photos = (await this.sb.from('bahnfrei_photos').select('path').eq('user_id', id)).data ?? [];
     const paths = (photos as Row[]).map((p) => p.path as string);
+    const covers = (await this.sb.storage.from(BUCKET).list(`${id}/covers`, { limit: 1000 })).data ?? [];
+    paths.push(...covers.map((f) => `${id}/covers/${f.name}`));
     for (let i = 0; i < paths.length; i += 100) await this.sb.storage.from(BUCKET).remove(paths.slice(i, i + 100));
     must(await this.sb.rpc('bahnfrei_delete_account'));
     await this.sb.auth.signOut();
@@ -312,6 +314,42 @@ export class SupabaseApi implements Api {
     }
     const signed = await this.sb.storage.from(BUCKET).createSignedUrl(path, 3600);
     return { id: data!.id, path, url: signed.data?.signedUrl };
+  }
+
+  // ---------- Eigenes Titelbild je Bad (nur für dich sichtbar, liegt in deinem Ordner) ----------
+
+  private coverDir() {
+    return `${this.uid()}/covers`;
+  }
+
+  private coverPrefix(bathId: string) {
+    return `${bathId.replace(/[^a-zA-Z0-9]/g, '_')}-`;
+  }
+
+  async bathCover(bathId: string) {
+    const prefix = this.coverPrefix(bathId);
+    const { data } = await this.sb.storage.from(BUCKET).list(this.coverDir(), { search: prefix, limit: 10 });
+    const file = (data ?? []).find((f) => f.name.startsWith(prefix));
+    if (!file) return null;
+    const signed = await this.sb.storage.from(BUCKET).createSignedUrl(`${this.coverDir()}/${file.name}`, 3600);
+    return signed.data?.signedUrl ?? null;
+  }
+
+  async setBathCover(bathId: string, image: Blob) {
+    // Neuer Dateiname bei jedem Wechsel: kein Ärger mit zwischengespeicherten alten Bildern
+    const path = `${this.coverDir()}/${this.coverPrefix(bathId)}${Date.now()}.jpg`;
+    fail((await this.sb.storage.from(BUCKET).upload(path, image, { contentType: 'image/jpeg' })).error);
+    await this.removeBathCover(bathId, path);
+    const signed = await this.sb.storage.from(BUCKET).createSignedUrl(path, 3600);
+    if (!signed.data?.signedUrl) throw new Error('Das Bild ist gespeichert, kann aber gerade nicht angezeigt werden.');
+    return signed.data.signedUrl;
+  }
+
+  async removeBathCover(bathId: string, keep?: string) {
+    const prefix = this.coverPrefix(bathId);
+    const { data } = await this.sb.storage.from(BUCKET).list(this.coverDir(), { search: prefix, limit: 100 });
+    const old = (data ?? []).filter((f) => f.name.startsWith(prefix)).map((f) => `${this.coverDir()}/${f.name}`).filter((p) => p !== keep);
+    if (old.length) fail((await this.sb.storage.from(BUCKET).remove(old)).error);
   }
 
   async deletePhoto(photo: Photo) {

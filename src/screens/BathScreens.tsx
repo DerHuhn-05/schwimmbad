@@ -4,9 +4,79 @@ import { Icon } from '../components/Icon';
 import { Avatar, BathMeta, Chips, Empty, MiniStars, Page, PoolArt, Sheet, Spinner, TypeIcon } from '../components/ui';
 import { countryName, fmtDate, fmtTime, nf } from '../lib/format';
 import { distanceM } from '../lib/geo';
+import { shrinkPhoto } from '../lib/image';
 import { useApp } from '../state/app';
 
 /** Bad-Seite: Durchschnittswerte von dir und deinen Freunden, Ausstattung, Freunde, eigene Besuche, Daten verbessern. */
+/** Titelbild: dein eigenes Foto (nur für dich sichtbar) oder die Becken-Illustration. */
+function BathCover({ bath }: { bath: Bath }) {
+  const app = useApp();
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setUrl(undefined);
+    api.bathCover(bath.id).then((u) => live && setUrl(u)).catch(() => live && setUrl(null));
+    return () => { live = false; };
+  }, [bath.id]);
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const small = await shrinkPhoto(file);
+      setUrl(await api.setBathCover(bath.id, small));
+      app.notify('Titelbild gespeichert – nur du siehst es');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api.removeBathCover(bath.id);
+      setUrl(null);
+      app.notify('Titelbild entfernt');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const input = (label: string, icon: 'camera') => (
+    <label className={`cover-btn pr${busy ? ' busy' : ''}`}>
+      <input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+      <Icon name={icon} className="sm" />
+      {busy ? 'Speichert …' : label}
+    </label>
+  );
+
+  return (
+    <div className="bath-cover">
+      {url ? (
+        <div className="card flat cover-img" style={{ marginTop: 'var(--space-4)' }}>
+          <img src={url} alt={`Dein Titelbild für ${bath.name}`} onError={() => setUrl(null)} />
+        </div>
+      ) : (
+        <PoolArt bath={bath} />
+      )}
+      {url !== undefined && (
+        <div className="cover-actions">
+          {url ? (
+            <>
+              {input('Ändern', 'camera')}
+              <button className="cover-btn pr" onClick={remove} disabled={busy} aria-label="Titelbild entfernen"><Icon name="trash" className="sm" /></button>
+            </>
+          ) : input('Bild hinzufügen', 'camera')}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function BathPage({ id }: { id: string }) {
   const app = useApp();
   const [b, setB] = useState<BathDetail | null | undefined>(undefined);
@@ -55,7 +125,7 @@ export function BathPage({ id }: { id: string }) {
           {mine.length > 0 && <span className="pill" style={{ color: 'var(--success)' }}><Icon name="check" className="sm" />{mine.length}× besucht</span>}
         </div>
       </div>
-      <PoolArt bath={b} />
+      <BathCover bath={b} />
 
       <div className="section">
         <div className="section-h"><span className="cap">Bewertungen</span>{st.n > 0 && <span className="foot">aus {nf(st.n)} Check-ins von dir und deinen Freunden</span>}</div>
