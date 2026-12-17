@@ -10,6 +10,8 @@ drop trigger if exists bahnfrei_on_auth_user_created on auth.users;
 drop policy if exists bahnfrei_photos_upload on storage.objects;
 drop policy if exists bahnfrei_photos_delete_own on storage.objects;
 drop policy if exists bahnfrei_photos_view on storage.objects;
+drop policy if exists bahnfrei_covers_view on storage.objects;
+drop policy if exists bahnfrei_covers_delete_replaced on storage.objects;
 
 -- Früherer Stand: eigenes Schema „bahnfrei“
 drop schema if exists bahnfrei cascade;
@@ -17,7 +19,7 @@ drop schema if exists bahnfrei cascade;
 -- Aktueller Stand: public.bahnfrei_* (Tabellen zuerst, dann übrige Funktionen)
 drop table if exists
   public.bahnfrei_notifications, public.bahnfrei_push_subscriptions,
-  public.bahnfrei_photo_reports, public.bahnfrei_photos, public.bahnfrei_reactions, public.bahnfrei_bookmarks,
+  public.bahnfrei_cover_trash, public.bahnfrei_bath_covers, public.bahnfrei_photo_reports, public.bahnfrei_photos, public.bahnfrei_reactions, public.bahnfrei_bookmarks,
   public.bahnfrei_suggestions, public.bahnfrei_checkins, public.bahnfrei_friendships, public.bahnfrei_baths,
   public.bahnfrei_profile_settings, public.bahnfrei_profiles
   cascade;

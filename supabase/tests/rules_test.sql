@@ -108,6 +108,26 @@ select coalesce(sum(cnt), 0) = 0 as overview_type_filter_ok from bahnfrei_bath_o
 select not has_function_privilege('anon', 'public.bahnfrei_bath_overview(double precision,double precision,double precision,double precision,double precision,text[],double precision,double precision)', 'execute') as overview_not_anon;
 select bahnfrei_username_available('ANNA') = false as username_case_insensitive;
 
+-- Titelbild je Bad: Anna setzt es, Cem (kein Freund) sieht es und ersetzt es; Annas alte Datei darf danach weg
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into storage.objects (bucket_id, name) values ('bahnfrei-photos', '00000000-0000-0000-0000-00000000000a/covers/way_1-1.jpg');
+select bahnfrei_set_bath_cover('way/1', '00000000-0000-0000-0000-00000000000a/covers/way_1-1.jpg') is null as cover_first_set;
+select pg_temp.expect_error($$select bahnfrei_set_bath_cover('way/1', '00000000-0000-0000-0000-00000000000b/covers/x.jpg')$$, 'bad_path');
+select pg_temp.expect_error($$insert into bahnfrei_bath_covers (bath_id, path, user_id, no_people_confirmed) values ('way/2', 'x', '00000000-0000-0000-0000-00000000000a', true)$$, 'permission denied');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select count(*) = 1 as cover_stranger_sees_row from bahnfrei_bath_covers;
+select count(*) = 1 as cover_stranger_sees_file from storage.objects where name like '%/covers/%';
+reset role; alter table storage.objects disable trigger protect_objects_delete; set role authenticated; -- wie die Speicher-Schnittstelle: Löschen mit den Rechten der Person
+with d as (delete from storage.objects where name = '00000000-0000-0000-0000-00000000000a/covers/way_1-1.jpg' returning 1) select count(*) = 0 as cover_active_not_deletable from d;
+reset role; alter table storage.objects enable trigger protect_objects_delete; set role authenticated;
+insert into storage.objects (bucket_id, name) values ('bahnfrei-photos', '00000000-0000-0000-0000-00000000000c/covers/way_1-2.jpg');
+select bahnfrei_set_bath_cover('way/1', '00000000-0000-0000-0000-00000000000c/covers/way_1-2.jpg') = '00000000-0000-0000-0000-00000000000a/covers/way_1-1.jpg' as cover_replace_returns_old;
+reset role; alter table storage.objects disable trigger protect_objects_delete; set role authenticated; -- wie die Speicher-Schnittstelle: Löschen mit den Rechten der Person
+with d as (delete from storage.objects where name = '00000000-0000-0000-0000-00000000000a/covers/way_1-1.jpg' returning 1) select count(*) = 1 as cover_old_file_deletable from d;
+reset role; alter table storage.objects enable trigger protect_objects_delete; set role authenticated;
+select bahnfrei_remove_bath_cover('way/1') = '00000000-0000-0000-0000-00000000000c/covers/way_1-2.jpg' as cover_removed;
+select not has_function_privilege('anon', 'public.bahnfrei_set_bath_cover(text,text)', 'execute') as cover_not_anon;
+
 -- Ausstattung: ab 3 Personen übernehmen
 reset role;
 insert into bahnfrei_checkins (user_id, bath_id, req, feats, created_at) values

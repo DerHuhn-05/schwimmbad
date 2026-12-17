@@ -105,6 +105,15 @@ export interface Rating {
   feats: string[];
 }
 
+export interface BathCover {
+  /** kurzlebige Adresse (1 Stunde) */
+  url: string;
+  /** wer es hochgeladen hat (null = du selbst oder unbekannt) */
+  by: string | null;
+  mine: boolean;
+  at: string;
+}
+
 export interface Photo {
   id: string;
   path: string;
@@ -212,9 +221,9 @@ export interface Api {
   undoCheckIn(id: string): Promise<void>;
   uploadPhoto(checkinId: string, photo: Blob): Promise<Photo>;
   deletePhoto(photo: Photo): Promise<void>;
-  /** Dein eigenes Titelbild für ein Bad (nur du siehst es), als kurzlebige Adresse */
-  bathCover(bathId: string): Promise<string | null>;
-  setBathCover(bathId: string, image: Blob): Promise<string>;
+  /** Titelbild eines Bads: alle sehen es, jeder kann es ersetzen oder entfernen */
+  bathCover(bathId: string): Promise<BathCover | null>;
+  setBathCover(bathId: string, image: Blob): Promise<BathCover>;
   removeBathCover(bathId: string): Promise<void>;
   reportPhoto(photoId: string, reason: ReportReason): Promise<void>;
 

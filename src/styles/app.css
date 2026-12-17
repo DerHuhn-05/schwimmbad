@@ -413,3 +413,6 @@ svg.i.pop{animation:icon-pop 460ms var(--ease-spring)}
 .cover-btn.busy,.cover-btn:disabled{opacity:.6;pointer-events:none}
 @media (hover:hover) and (pointer:fine){.cover-btn:hover{background:var(--surface-raised)}}
 @media (prefers-reduced-motion:reduce){.cover-img img{animation:none}}
+.cover-img{position:relative}
+.cover-by{position:absolute;left:var(--space-3);bottom:var(--space-3);padding:4px 10px;border-radius:var(--radius-pill);background:rgba(0,0,0,.45);color:#fff;font:500 12px/16px var(--font-text);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.cover-ask{margin-top:var(--space-3);background:var(--surface-sunken)}

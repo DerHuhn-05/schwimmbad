@@ -3,7 +3,7 @@ import type { LatLon } from '../lib/geo';
 import { COUNTRY_BELOW_ZOOM, GROUP_PX } from '../map/zoom';
 import {
   ApiError,
-  type Api, type Bath, type BathDetail, type BathType, type Bounds, type CheckIn, type CheckInRefusal, type FeedItem,
+  type Api, type Bath, type BathCover, type BathDetail, type BathType, type Bounds, type CheckIn, type CheckInRefusal, type FeedItem,
   type Friends, type GridCell, type NearbyBath, type NotifyPrefs, type Photo, type PublicProfile, type Rating, type Reaction,
   type ReportReason, type SignUpData, type SuggestionKind, type User,
 } from './types';
@@ -316,40 +316,37 @@ export class SupabaseApi implements Api {
     return { id: data!.id, path, url: signed.data?.signedUrl };
   }
 
-  // ---------- Eigenes Titelbild je Bad (nur für dich sichtbar, liegt in deinem Ordner) ----------
+  // ---------- Titelbild je Bad (alle sehen es, jeder kann es ändern) ----------
 
-  private coverDir() {
-    return `${this.uid()}/covers`;
-  }
-
-  private coverPrefix(bathId: string) {
-    return `${bathId.replace(/[^a-zA-Z0-9]/g, '_')}-`;
-  }
-
-  async bathCover(bathId: string) {
-    const prefix = this.coverPrefix(bathId);
-    const { data } = await this.sb.storage.from(BUCKET).list(this.coverDir(), { search: prefix, limit: 10 });
-    const file = (data ?? []).find((f) => f.name.startsWith(prefix));
-    if (!file) return null;
-    const signed = await this.sb.storage.from(BUCKET).createSignedUrl(`${this.coverDir()}/${file.name}`, 3600);
-    return signed.data?.signedUrl ?? null;
+  async bathCover(bathId: string): Promise<BathCover | null> {
+    const { data } = await this.sb.from('bahnfrei_bath_covers')
+      .select('path, user_id, updated_at, profiles:bahnfrei_profiles(username)').eq('bath_id', bathId).maybeSingle();
+    if (!data) return null;
+    const signed = await this.sb.storage.from(BUCKET).createSignedUrl(data.path, 3600);
+    if (!signed.data?.signedUrl) return null;
+    const by = (data as Row).profiles?.username ?? null;
+    return { url: signed.data.signedUrl, by: data.user_id === this.me?.id ? null : by, mine: data.user_id === this.me?.id, at: data.updated_at };
   }
 
   async setBathCover(bathId: string, image: Blob) {
-    // Neuer Dateiname bei jedem Wechsel: kein Ärger mit zwischengespeicherten alten Bildern
-    const path = `${this.coverDir()}/${this.coverPrefix(bathId)}${Date.now()}.jpg`;
+    // Datei im eigenen Ordner, neuer Name bei jedem Wechsel (kein zwischengespeichertes altes Bild)
+    const path = `${this.uid()}/covers/${bathId.replace(/[^a-zA-Z0-9]/g, '_')}-${Date.now()}.jpg`;
     fail((await this.sb.storage.from(BUCKET).upload(path, image, { contentType: 'image/jpeg' })).error);
-    await this.removeBathCover(bathId, path);
-    const signed = await this.sb.storage.from(BUCKET).createSignedUrl(path, 3600);
-    if (!signed.data?.signedUrl) throw new Error('Das Bild ist gespeichert, kann aber gerade nicht angezeigt werden.');
-    return signed.data.signedUrl;
+    const { data: old, error } = await this.sb.rpc('bahnfrei_set_bath_cover', { p_bath: bathId, p_path: path });
+    if (error) {
+      await this.sb.storage.from(BUCKET).remove([path]);
+      fail(error);
+    }
+    if (old) await this.sb.storage.from(BUCKET).remove([old as string]);
+    const cover = await this.bathCover(bathId);
+    if (!cover) throw new Error('Das Bild ist gespeichert, kann aber gerade nicht angezeigt werden.');
+    return cover;
   }
 
-  async removeBathCover(bathId: string, keep?: string) {
-    const prefix = this.coverPrefix(bathId);
-    const { data } = await this.sb.storage.from(BUCKET).list(this.coverDir(), { search: prefix, limit: 100 });
-    const old = (data ?? []).filter((f) => f.name.startsWith(prefix)).map((f) => `${this.coverDir()}/${f.name}`).filter((p) => p !== keep);
-    if (old.length) fail((await this.sb.storage.from(BUCKET).remove(old)).error);
+  async removeBathCover(bathId: string) {
+    const { data: old, error } = await this.sb.rpc('bahnfrei_remove_bath_cover', { p_bath: bathId });
+    fail(error);
+    if (old) await this.sb.storage.from(BUCKET).remove([old as string]);
   }
 
   async deletePhoto(photo: Photo) {
