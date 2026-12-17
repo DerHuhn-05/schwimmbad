@@ -3,6 +3,7 @@ import { api, type NotifyPrefs } from './api';
 import { enablePush, pushState, refreshPush, type PushState } from './lib/push';
 import { Icon, type IconName } from './components/Icon';
 import { Toast } from './components/ui';
+import { Celebration } from './components/Celebration';
 import { load, save } from './lib/storage';
 import { fmtCountdown } from './lib/format';
 import { AuthFlow, LocationOnboarding, NotifyOnboarding, SetNewPassword } from './screens/AuthScreens';
@@ -194,6 +195,7 @@ export function App() {
   return (
     <div className="app">
       {body}
+      <Celebration />
       {app.toast && <Toast key={app.toast.id} text={app.toast.text} kind={app.toast.kind} onDone={app.clearToast} />}
     </div>
   );

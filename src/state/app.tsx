@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type Bath, type CheckIn, type NearbyBath, type User } from '../api';
-import { stats, type Stats } from '../lib/badges';
+import { stats, type Badge, type Stats } from '../lib/badges';
 import type { LatLon } from '../lib/geo';
 import { lockedUntil as calcLock, type Decline } from '../lib/rules';
 import { load, save } from '../lib/storage';
@@ -72,6 +72,10 @@ interface AppCtx {
   declined: Record<string, Decline>;
   decline: (bathIds: string[]) => void;
   clearDecline: (bathId: string) => void;
+  /** Neu erreichte Badges, die als Glückwunsch nacheinander angezeigt werden */
+  celebrations: { badge: Badge; level: number }[];
+  celebrate: (items: { badge: Badge; level: number }[]) => void;
+  nextCelebration: (all?: boolean) => void;
   /** Zähler: Daten haben sich geändert, Listen neu laden. */
   version: number;
   bump: () => void;
@@ -184,12 +188,17 @@ export function AppProvider({ children, initialUser }: { children: ReactNode; in
   // Ende der Sperre nach dem letzten Check-in; kann in der Vergangenheit liegen (Anzeige vergleicht mit useNow)
   const lockedUntil = useMemo(() => calcLock(checkins, 0), [checkins]);
   const st = useMemo(() => stats(checkins, accepted), [checkins, accepted]);
+  const [celebrations, setCelebrations] = useState<{ badge: Badge; level: number }[]>([]);
+  const celebrate = useCallback((items: { badge: Badge; level: number }[]) => {
+    if (items.length) setCelebrations((q) => [...q, ...items.filter((x) => !q.some((y) => y.badge.id === x.badge.id && y.level === x.level))]);
+  }, []);
+  const nextCelebration = useCallback((all = false) => setCelebrations((q) => (all ? [] : q.slice(1))), []);
 
   const value: AppCtx = useMemo(() => ({
     user, setUser, tab, setTab, stack, push, pop, toast, notify, clearToast, location, requestLocation: startWatch,
     checkins, setCheckins, bookmarks, setBookmarks, baths, remember, stats: st, lockedUntil, flow, setFlow,
-    declined, decline, clearDecline, version, bump,
-  }), [user, tab, setTab, stack, push, pop, toast, notify, clearToast, location, startWatch, checkins, setCheckins, bookmarks,
+    declined, decline, clearDecline, version, bump, celebrations, celebrate, nextCelebration,
+  }), [celebrations, celebrate, nextCelebration, user, tab, setTab, stack, push, pop, toast, notify, clearToast, location, startWatch, checkins, setCheckins, bookmarks,
     baths, remember, st, lockedUntil, flow, declined, decline, clearDecline, version, bump]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

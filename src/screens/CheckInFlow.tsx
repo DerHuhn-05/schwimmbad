@@ -3,7 +3,7 @@ import { ACTIVITIES, ApiError, CROWDS, FEATURES, OPT_RATINGS, TEMPS, api, type B
 import { Icon } from '../components/Icon';
 import { Medal } from '../components/Medal';
 import { BathMeta, Chips, Lane, Sheet, Stars, TypeIcon } from '../components/ui';
-import { newBadges } from '../lib/badges';
+import { newBadges, stats } from '../lib/badges';
 import { countryName, fmtCountdown, fmtDist, fmtTime, nf } from '../lib/format';
 import { shrinkPhoto } from '../lib/image';
 import { LOCK_MINUTES, MAX_ACCURACY_M, MAX_PHOTOS, NOTE_MAX, RADIUS_M, REFUSAL_TEXT, UNDO_MINUTES, isDeclined, sameBathUntil } from '../lib/rules';
@@ -249,10 +249,14 @@ export function RatingSheet({ bath, existing }: { bath: Bath; existing?: CheckIn
     setError(null);
     try {
       if (existing) {
+        const before = app.stats;
         const c = await api.updateCheckIn(existing.id, rating);
         app.setCheckins((cs) => cs.map((x) => (x.id === c.id ? c : x)));
         app.setFlow(null);
-        app.notify('Bewertung gespeichert', 'success');
+        // Strecke, Dauer, Rutsche … können ein Badge freischalten
+        const earned = newBadges(before, stats(app.checkins.map((x) => (x.id === c.id ? c : x)), before.acceptedSuggestions));
+        if (earned.length) app.celebrate(earned);
+        else app.notify('Bewertung gespeichert', 'success');
         return;
       }
       const before = app.stats;
@@ -382,6 +386,10 @@ function Success({ flow }: { flow: Extract<Flow, { k: 'success' }> }) {
   const c = flow.checkin, b = c.bath, s = app.stats;
   const land = countryName(b.countryCode);
   const earned = newBadges(flow.before, s);
+  // Glückwunsch-Pop-ups für neue Badges, einmal direkt nach dem Check-in
+  useEffect(() => {
+    if (earned.length) app.celebrate(earned);
+  }, [flow.checkin.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const undoLeft = Date.parse(c.at) + UNDO_MINUTES * 60_000 - now;
   const lines = [
     flow.newBath ? `Neues Bad Nr. ${s.baths}` : `${s.perBath[b.id]}. Besuch hier`,
