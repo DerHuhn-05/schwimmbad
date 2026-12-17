@@ -51,7 +51,13 @@ jobs:
           PAIR: ${{ matrix.region }}
         run: |
           region="${PAIR%%=*}"; cc="${PAIR##*=}"
-          curl -fsSL --retry 6 --retry-all-errors --retry-delay 30 --max-time 3600 -o region.osm.pbf "https://download.geofabrik.de/$region-latest.osm.pbf"
+          # Geofabrik sperrt bei vielen Abrufen kurzzeitig: mit wachsenden Pausen (insgesamt ~30 min) erneut versuchen
+          ok=
+          for wait in 0 60 120 240 480 900; do
+            [ "$wait" = 0 ] || { echo "Download klappt nicht, neuer Versuch in $wait s"; sleep "$wait"; }
+            if curl -fsSL --retry 2 --retry-all-errors --retry-delay 15 --max-time 3600 -o region.osm.pbf "https://download.geofabrik.de/$region-latest.osm.pbf"; then ok=1; break; fi
+          done
+          [ -n "$ok" ] || { echo "::error title=$cc::Download von Geofabrik nicht möglich"; exit 1; }
           osmium tags-filter region.osm.pbf \
             nwr/leisure=sports_centre,swimming_pool,water_park,beach_resort,bathing_place,swimming_area nwr/amenity=public_bath \
             -o filtered.osm.pbf --overwrite
