@@ -110,7 +110,7 @@ scripts/            OSM-Import
 | Badeseen und Strände | nur offizielle Strand- und Seebäder (Betreiber, Öffnungszeiten, Eintritt, Aufsicht oder Website in OSM) |
 | Hotel- und Mitgliederbäder | Hotelbäder gar nicht; Vereinsbäder normal sammelbar, mit Hinweis „Nur für Vereinsmitglieder“ |
 | Durchschnittsbewertungen | nur aus den eigenen Bewertungen und denen von Freunden |
-| Startregion Import | Deutschland, die 9 Nachbarländer, Italien und Spanien |
+| Startregion Import | Deutschland, die 9 Nachbarländer, Italien, Spanien, Großbritannien (mit Nordirland), der Balkan (SI, HR, BA, RS, ME, XK, MK, AL, GR, BG, RO) und die Türkei |
 
 ## Als Nächstes
 
