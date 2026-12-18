@@ -19,20 +19,66 @@
       // Link aus der Mail „Passwort zurücksetzen“: merken, bevor die Anmeldung die Adresse aufräumt
       window.__bahnfreiRecovery = /type=recovery/.test(location.hash + location.search);
     </script>
-    <!-- Ladebildschirm: steht sofort, bevor CSS und JavaScript geladen sind; React ersetzt ihn -->
+    <!-- Ladebildschirm: steht sofort, bevor CSS und JavaScript geladen sind; React ersetzt ihn.
+         Becken von oben: rot-weiße Leinen wie im App-Symbol, zwei Schwimmer ziehen Bahnen und wenden an der Wand. -->
     <style>
       html, body { margin: 0; height: 100%; background: #ffffff; }
-      @media (prefers-color-scheme: dark) { html, body { background: #07111f; } }
-      .splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-      .splash svg { animation: splash-in 400ms ease-out both; }
-      @keyframes splash-in { from { opacity: 0; transform: scale(0.92); } }
-      @media (prefers-reduced-motion: reduce) { .splash svg { animation: none; } }
+      .splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #0b1b33; }
+      @media (prefers-color-scheme: dark) { html, body { background: #07111f; } .splash { color: #f2f6fa; } }
+      .splash svg { width: min(240px, 64vw); height: auto; animation: splash-in 500ms cubic-bezier(.16,1,.3,1) both; }
+      .splash b { font: 800 22px/1 system-ui, -apple-system, sans-serif; letter-spacing: -.01em; animation: splash-in 500ms 120ms cubic-bezier(.16,1,.3,1) both; }
+      @keyframes splash-in { from { opacity: 0; transform: translateY(6px) scale(.96); } }
+      /* Leinen schaukeln leicht */
+      .sp-rope { animation: sp-bob 2.6s ease-in-out infinite; }
+      .sp-rope:nth-of-type(2) { animation-delay: -.9s; } .sp-rope:nth-of-type(3) { animation-delay: -1.7s; }
+      @keyframes sp-bob { 50% { transform: translateY(1.2px); } }
+      /* Lichtspiel im Wasser */
+      .sp-caustic { animation: sp-drift 6s linear infinite; }
+      @keyframes sp-drift { to { transform: translateX(-60px); } }
+      /* Eine Bahn hin, wenden, zurück */
+      .sp-swim { animation: sp-lap 3.4s infinite; }
+      .sp-swim.two { animation-delay: -1.7s; }
+      @keyframes sp-lap {
+        0%   { transform: translate(34px, 0) rotate(0deg);     animation-timing-function: cubic-bezier(.3,0,.6,1); }
+        44%  { transform: translate(204px, 0) rotate(0deg);    animation-timing-function: ease-in-out; }
+        50%  { transform: translate(204px, 0) rotate(180deg);  animation-timing-function: cubic-bezier(.3,0,.6,1); }
+        94%  { transform: translate(36px, 0) rotate(180deg);   animation-timing-function: ease-in-out; }
+        100% { transform: translate(34px, 0) rotate(360deg); }
+      }
+      /* Kraularme abwechselnd, Beine flattern */
+      .sp-arm { animation: sp-stroke .68s ease-in-out infinite; }
+      .sp-arm.r { animation-delay: -.34s; }
+      @keyframes sp-stroke { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(-.85); } }
+      .sp-kick { animation: sp-kick .24s ease-in-out infinite alternate; }
+      @keyframes sp-kick { to { transform: scaleY(-1); } }
+      .sp-wake { animation: sp-wake .9s linear infinite; }
+      @keyframes sp-wake { to { stroke-dashoffset: -16; } }
+      /* Wellenring beim Anschlag an der Wand */
+      .sp-ring { opacity: 0; animation: sp-ring 3.4s ease-out infinite; }
+      .sp-ring.two { animation-delay: -1.7s; }
+      .sp-ring.back { animation-delay: -1.7s; } .sp-ring.two.back { animation-delay: 0s; }
+      @keyframes sp-ring { 0%, 42% { opacity: 0; transform: scale(.2); } 47% { opacity: .7; } 62%, 100% { opacity: 0; transform: scale(1.5); } }
+      @media (prefers-reduced-motion: reduce) {
+        .splash svg, .splash b, .splash svg * { animation: none !important; }
+        .sp-swim { transform: translate(120px, 0); } .sp-swim.two { transform: translate(90px, 0) rotate(180deg); }
+      }
     </style>
   </head>
   <body>
     <div id="root">
       <div class="splash" role="img" aria-label="Bahnfrei wird geladen">
-        <svg viewBox="0 0 64 64" width="96" height="96" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0A6EBD"/><g fill="#FFFFFF"><rect x="7.5" y="17.5" width="10" height="5" rx="2.5"/><rect x="20.5" y="17.5" width="10" height="5" rx="2.5"/><rect x="33.5" y="17.5" width="10" height="5" rx="2.5"/><rect x="46.5" y="17.5" width="10" height="5" rx="2.5"/><rect x="7.5" y="29.5" width="10" height="5" rx="2.5"/><rect x="33.5" y="29.5" width="10" height="5" rx="2.5"/><rect x="7.5" y="41.5" width="10" height="5" rx="2.5"/><rect x="20.5" y="41.5" width="10" height="5" rx="2.5"/><rect x="33.5" y="41.5" width="10" height="5" rx="2.5"/><rect x="46.5" y="41.5" width="10" height="5" rx="2.5"/></g><g fill="#D7202C"><rect x="20.5" y="29.5" width="10" height="5" rx="2.5"/><rect x="46.5" y="29.5" width="10" height="5" rx="2.5"/></g></svg>
+        <svg viewBox="0 0 240 160" aria-hidden="true">
+          <defs><clipPath id="sp-pool"><rect width="240" height="160" rx="30"/></clipPath></defs>
+          <rect width="240" height="160" rx="30" fill="#0A6EBD"/>
+          <g clip-path="url(#sp-pool)">
+            <path class="sp-caustic" d="M-10 28 q15 -8 30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 M-10 92 q15 8 30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 M-10 150 q15 -8 30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0" stroke="#fff" stroke-opacity=".08" stroke-width="3" fill="none"/>
+            <rect x="0" y="0" width="8" height="160" fill="#fff" fill-opacity=".1"/><rect x="232" y="0" width="8" height="160" fill="#fff" fill-opacity=".1"/>
+            <g class="sp-rope"><line x1="14" y1="40" x2="226" y2="40" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-dasharray="9 4.3"/><line x1="14" y1="40" x2="226" y2="40" stroke="#D7202C" stroke-width="6" stroke-linecap="round" stroke-dasharray="9 44.2" stroke-dashoffset="-26.6"/></g><g class="sp-rope"><line x1="14" y1="80" x2="226" y2="80" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-dasharray="9 4.3"/><line x1="14" y1="80" x2="226" y2="80" stroke="#D7202C" stroke-width="6" stroke-linecap="round" stroke-dasharray="9 44.2" stroke-dashoffset="-26.6"/></g><g class="sp-rope"><line x1="14" y1="120" x2="226" y2="120" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-dasharray="9 4.3"/><line x1="14" y1="120" x2="226" y2="120" stroke="#D7202C" stroke-width="6" stroke-linecap="round" stroke-dasharray="9 44.2" stroke-dashoffset="-26.6"/></g>
+            <g transform="translate(0 60)"><g transform="translate(212 0)"><circle class="sp-ring" r="12" fill="none" stroke="#fff" stroke-width="1.5"/></g><g transform="translate(28 0)"><circle class="sp-ring back" r="12" fill="none" stroke="#fff" stroke-width="1.5"/></g><g class="sp-swim"><g transform="scale(1.3)"><path class="sp-wake" d="M-20 -3 L-46 -8 M-20 3 L-46 8" stroke="#fff" stroke-opacity=".4" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 3"/><g transform="translate(-24 0)"><ellipse class="sp-kick" cx="-3" cy="0" rx="4" ry="3.6" fill="#fff" fill-opacity=".35"/></g><ellipse cx="-11" cy="0" rx="11" ry="5" fill="#e9c7a8"/><g transform="translate(-5 -4.5)"><rect class="sp-arm" x="0" y="-1.6" width="14" height="3" rx="1.5" fill="#e9c7a8"/></g><g transform="translate(-5 4.5)"><rect class="sp-arm r" x="0" y="-1.6" width="14" height="3" rx="1.5" fill="#e9c7a8"/></g><circle cx="0" cy="0" r="5" fill="#D7202C"/><path d="M-3 -3.4 A5 5 0 0 1 3.6 -2.6" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" fill="none" stroke-linecap="round"/></g></g></g>
+            <g transform="translate(0 100)"><g transform="translate(212 0)"><circle class="sp-ring two" r="12" fill="none" stroke="#fff" stroke-width="1.5"/></g><g transform="translate(28 0)"><circle class="sp-ring two back" r="12" fill="none" stroke="#fff" stroke-width="1.5"/></g><g class="sp-swim two"><g transform="scale(1.3)"><path class="sp-wake" d="M-20 -3 L-46 -8 M-20 3 L-46 8" stroke="#fff" stroke-opacity=".4" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 3"/><g transform="translate(-24 0)"><ellipse class="sp-kick" cx="-3" cy="0" rx="4" ry="3.6" fill="#fff" fill-opacity=".35"/></g><ellipse cx="-11" cy="0" rx="11" ry="5" fill="#e9c7a8"/><g transform="translate(-5 -4.5)"><rect class="sp-arm" x="0" y="-1.6" width="14" height="3" rx="1.5" fill="#e9c7a8"/></g><g transform="translate(-5 4.5)"><rect class="sp-arm r" x="0" y="-1.6" width="14" height="3" rx="1.5" fill="#e9c7a8"/></g><circle cx="0" cy="0" r="5" fill="#ffffff"/><path d="M-3 -3.4 A5 5 0 0 1 3.6 -2.6" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" fill="none" stroke-linecap="round"/></g></g></g>
+          </g>
+        </svg>
+        <b>Bahnfrei</b>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
