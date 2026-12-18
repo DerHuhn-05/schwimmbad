@@ -234,3 +234,13 @@ with u as (update bahnfrei_baths set city = 'Köln-Innenstadt' where id = 'way/1
 with d as (delete from bahnfrei_baths where id = 'way/1' returning 1) select count(*) = 0 as admin_cannot_delete from d;
 reset role;
 select file_size_limit = 5242880 and allowed_mime_types = '{image/jpeg}' as bucket_limited from storage.buckets where id = 'bahnfrei-photos';
+
+-- Weniger Anfragen (perf.sql): Kartenliste und Bad-Seite in je einer Antwort, nur für Angemeldete
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000f1';
+select jsonb_typeof(bahnfrei_pins(6.8, 50.9, 7.0, 51.0)) = 'array' and jsonb_array_length(bahnfrei_pins(6.8, 50.9, 7.0, 51.0)) >= 2 and jsonb_array_length(bahnfrei_pins(150, -34, 152, -33)) = 1 as pins_ok;
+select (bahnfrei_pins(6.8, 50.9, 7.0, 51.0) -> 0 -> 1) #>> '{}' in ('Agrippabad', 'Stadionbad') as pins_compact;
+select bahnfrei_bath_detail('way/1') -> 'b' ->> 'name' = 'Agrippabad' and jsonb_typeof(bahnfrei_bath_detail('way/1') -> 'shape') = 'object' as detail_ok;
+select bahnfrei_bath_detail('gibt/es-nicht') is null as detail_unknown_null;
+reset role;
+select not has_function_privilege('anon', 'public.bahnfrei_pins(double precision,double precision,double precision,double precision)', 'execute') as pins_not_anon;

@@ -270,7 +270,7 @@ export interface Api {
   exportData(): Promise<unknown>;
 
   /** Push: öffentlicher Schlüssel, Gerät an- und abmelden, fällige Mitteilungen verschicken lassen */
-  pushKey(): Promise<string>;
+  pushKey(fresh?: boolean): Promise<string>;
   savePushSubscription(sub: PushSubscriptionJSON): Promise<void>;
   removePushSubscription(endpoint: string): Promise<void>;
   flushPush(): void;

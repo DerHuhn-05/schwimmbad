@@ -106,11 +106,10 @@ const PUSH_ASKED = 'bahnfrei-push-asked';
 export function App() {
   const app = useApp();
   useOpenFromPush();
-  // Beim Öffnen: Geräte-Anmeldung auffrischen und fällige Mitteilungen verschicken lassen
+  // Beim Öffnen: Geräte-Anmeldung auffrischen (höchstens wöchentlich). Fällige Mitteilungen verschickt der Zeitplan.
   useEffect(() => {
     if (!app.user) return;
     refreshPush();
-    api.flushPush();
   }, [app.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Standort-Erklärung einmal nach der Anmeldung; „Später“ gilt nur für diese Sitzung
   const [onboarding, setOnboarding] = useState(() => !load(LOCATION_ASKED, false));

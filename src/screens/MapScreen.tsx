@@ -66,23 +66,44 @@ export function MapScreen() {
     }, 250);
   };
 
-  const loadPins = (b: Bounds) =>
-    api.bathsInBounds(b).then((list) => {
+  // Bäder mit großzügigem Rand laden; solange der Ausschnitt darin bleibt (und < 10 min alt), keine neue Anfrage.
+  // seq: nur die Antwort auf die letzte Anfrage zählt (schnelles Schieben/Zoomen).
+  const pinCache = useRef<{ b: Bounds; at: number; list: Bath[] } | null>(null);
+  const seq = useRef(0);
+  const loadPins = (b: Bounds) => {
+    const c = pinCache.current;
+    if (c && Date.now() - c.at < 600_000 && b.west >= c.b.west && b.east <= c.b.east && b.south >= c.b.south && b.north <= c.b.north) {
+      seq.current++;
+      setGrid([]);
+      setLoaded(c.list);
+      return;
+    }
+    const w = (b.east - b.west) / 2, h = (b.north - b.south) / 2;
+    const pad = { west: Math.max(-180, b.west - w), east: Math.min(180, b.east + w), south: Math.max(-85, b.south - h), north: Math.min(85, b.north + h) };
+    const n = ++seq.current;
+    return api.bathsInBounds(pad).then((list) => {
+      if (n !== seq.current) return;
+      pinCache.current = { b: pad, at: Date.now(), list };
       setGrid([]);
       setLoaded(list);
       app.remember(list);
-    }).catch((e) => app.notify(e.message, 'error'));
+    }).catch((e) => n === seq.current && app.notify(e.message, 'error'));
+  };
 
   // Übersicht vom Server; klappt sie nicht (z. B. map-overview.sql noch nicht ausgeführt),
   // einfach die Bäder im Ausschnitt laden – die Karte fasst sie dann selbst zusammen.
-  const loadOverview = (b: Bounds, zoom: number, types: BathType[]) =>
-    api.bathOverview(b, overviewZoom(zoom), types).then((cells) => {
+  const loadOverview = (b: Bounds, zoom: number, types: BathType[]) => {
+    const n = ++seq.current;
+    return api.bathOverview(b, overviewZoom(zoom), types).then((cells) => {
+      if (n !== seq.current) return;
       setLoaded([]);
       setGrid(cells);
     }).catch((e) => {
+      if (n !== seq.current) return;
       console.warn('Kartenübersicht nicht verfügbar, lade Bäder direkt', e);
       loadPins(b);
     });
+  };
 
   const shown = useMemo(() => {
     const all = new Map(loaded.map((b) => [b.id, b]));

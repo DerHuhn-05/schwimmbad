@@ -5,7 +5,7 @@ import { App } from './App';
 import { AppProvider } from './state/app';
 import { NotConfigured, Unavailable } from './screens/NotConfigured';
 import type { User } from './api/types';
-import '@fontsource-variable/archivo/wdth.css';
+import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/app.css';
 import { installPress } from './lib/press';
@@ -37,6 +37,9 @@ function start() {
 }
 
 installPress();
+
+// Die Karte ist der Startbildschirm: Kartenmodul schon laden, während das Konto noch lädt (statt danach)
+if (configured) import('./map/BathMap').catch(() => {});
 
 if (!configured) {
   // Ohne Supabase-Zugangsdaten gebaut: klar sagen, was fehlt, statt eine Anmeldung vorzutäuschen

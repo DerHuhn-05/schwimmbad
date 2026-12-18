@@ -46,7 +46,7 @@ export async function enablePush(): Promise<PushState> {
   if (!supported()) return ios && !standalone ? 'needs-home' : 'unsupported';
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off';
-  const key = await api.pushKey();
+  const key = await api.pushKey(true);
   const reg = await registration();
   let sub = await reg.pushManager.getSubscription();
   if (sub && !sameKey(sub, key)) {
@@ -74,9 +74,12 @@ export async function refreshPush() {
   const reg = await registration().catch(() => null);
   const sub = await reg?.pushManager.getSubscription().catch(() => null);
   if (!sub) return;
-  const key = await api.pushKey().catch(() => null);
+  // Höchstens einmal pro Woche und Gerät beim Server nachsehen (Schlüssel, Anmeldung) – sonst keine Anfrage
+  const mark = `${sub.endpoint}|${Math.floor(Date.now() / 6048e5)}`;
+  if (localStorage.getItem('bahnfrei-push-saved') === mark) return;
+  const key = await api.pushKey(true).catch(() => null);
   if (key && !sameKey(sub, key)) return void enablePush().catch(() => {});
-  await api.savePushSubscription(sub.toJSON()).catch(() => {});
+  await api.savePushSubscription(sub.toJSON()).then(() => localStorage.setItem('bahnfrei-push-saved', mark)).catch(() => {});
 }
 
 export const PUSH_TEXT: Record<Exclude<PushState, 'on'>, string> = {

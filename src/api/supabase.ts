@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createLeanClient, type LeanClient } from './client';
 import type { LatLon } from '../lib/geo';
 import { COUNTRY_BELOW_ZOOM, GROUP_PX } from '../map/zoom';
 import {
@@ -80,6 +80,13 @@ function must<T>(res: { data: T; error: { message: string; details?: string | nu
   return res.data as NonNullable<T>;
 }
 
+function toStats(s: Row): BathDetail['stats'] {
+  return {
+    n: s.n ?? 0, overall: Number(s.overall ?? 0), clean: Number(s.clean ?? 0), temp: s.temp ?? null, crowd: s.crowd ?? null,
+    opt: Object.fromEntries(Object.entries((s.opt ?? {}) as Record<string, unknown>).map(([k, v]) => [k, Number(v)])),
+  };
+}
+
 function toBath(r: Row): Bath {
   return {
     id: r.id, name: r.name, type: r.type, lat: r.lat, lon: r.lng, city: r.city ?? '', region: r.region ?? '',
@@ -88,7 +95,25 @@ function toBath(r: Row): Bath {
   };
 }
 
-const CHECKIN_COLS = 'id, created_at, req, opt, act, meters, dur, note, feats, first_in_bath, baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path)';
+/** Nur was die App zeigt – ohne Fläche (geom), Mittelpunkt und OSM-Rohdaten */
+const BATH_COLS = 'id,name,type,city,region,country_code,continent,lat,lng,features,seasonal,access,status';
+const CHECKIN_COLS = `id, created_at, req, opt, act, meters, dur, note, feats, first_in_bath, baths:bahnfrei_baths(${BATH_COLS}), photos:bahnfrei_photos(id, path)`;
+
+/** Signierte Bild-Adressen eine Weile wiederverwenden: spart Anfragen, und der Browser nimmt das Bild aus dem Cache */
+const SIGN_TTL = 3600, SIGN_KEY = 'bahnfrei-signed';
+const signed: Map<string, [string, number]> = (() => {
+  try { return new Map(JSON.parse(localStorage.getItem(SIGN_KEY) ?? '[]')); } catch { return new Map(); }
+})();
+function signedGet(path: string) {
+  const hit = signed.get(path);
+  return hit && hit[1] > Date.now() + 5 * 60_000 ? hit[0] : undefined;
+}
+function signedPut(path: string, url: string) {
+  signed.set(path, [url, Date.now() + SIGN_TTL * 1000]);
+  const now = Date.now();
+  for (const [k, v] of signed) if (v[1] < now || signed.size > 400) signed.delete(k); else break;
+  try { localStorage.setItem(SIGN_KEY, JSON.stringify([...signed])); } catch { /* voll oder gesperrt: nur im Speicher */ }
+}
 
 function toCheckIn(r: Row): CheckIn {
   return {
@@ -99,14 +124,11 @@ function toCheckIn(r: Row): CheckIn {
 }
 
 export class SupabaseApi implements Api {
-  private sb: SupabaseClient<any, any, any>;
+  private sb: LeanClient;
   private me: User | null = null;
 
   constructor(url: string, key: string) {
-    this.sb = createClient(url, key, {
-      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bahnfrei-auth' },
-      global: { fetch: timedFetch },
-    });
+    this.sb = createLeanClient(url, key, { storageKey: 'bahnfrei-auth', fetch: timedFetch });
   }
 
   private uid(): string {
@@ -115,13 +137,13 @@ export class SupabaseApi implements Api {
   }
 
   private async loadMe(id: string, email: string): Promise<User | null> {
-    const [p, s] = await Promise.all([
-      this.sb.from('bahnfrei_profiles').select('id, username').eq('id', id).maybeSingle(),
-      this.sb.from('bahnfrei_profile_settings').select('*').eq('user_id', id).maybeSingle(),
-    ]);
+    // Profil und Einstellungen in einer Anfrage (1:1 über user_id)
+    const p = await this.sb.from('bahnfrei_profiles')
+      .select('id, username, s:bahnfrei_profile_settings(home_city, fav_type, notif, is_admin)').eq('id', id).maybeSingle();
     fail(p.error);
     if (!p.data) return (this.me = null); // Konto einer anderen App im selben Projekt
-    const st = s.data ?? {};
+    const raw = (p.data as Row).s;
+    const st: Row = (Array.isArray(raw) ? raw[0] : raw) ?? {};
     this.me = {
       id, email, username: p.data.username, homeCity: st.home_city ?? '', favType: (st.fav_type as BathType) ?? null,
       notif: { ...NOTIFY_DEFAULTS, ...(st.notif ?? {}) }, isAdmin: !!st.is_admin,
@@ -131,11 +153,12 @@ export class SupabaseApi implements Api {
 
   /** Signierte Adressen für private Fotos (eine Stunde gültig) */
   private async withUrls<T extends { photos: Photo[] }>(items: T[]): Promise<T[]> {
-    const paths = items.flatMap((i) => i.photos.map((p) => p.path));
-    if (!paths.length) return items;
-    const { data } = await this.sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
-    const urls = new Map((data ?? []).map((d) => [d.path, d.signedUrl]));
-    for (const i of items) for (const p of i.photos) p.url = urls.get(p.path) ?? undefined;
+    const paths = [...new Set(items.flatMap((i) => i.photos.map((p) => p.path)))].filter((p) => !signedGet(p));
+    if (paths.length) {
+      const { data } = await this.sb.storage.from(BUCKET).createSignedUrls(paths, SIGN_TTL);
+      for (const d of data ?? []) if (d.signedUrl) signedPut(d.path, d.signedUrl);
+    }
+    for (const i of items) for (const p of i.photos) p.url = signedGet(p.path);
     return items;
   }
 
@@ -217,10 +240,17 @@ export class SupabaseApi implements Api {
   // ---------- Bäder ----------
 
   async bathsInBounds(b: Bounds) {
-    // Supabase liefert höchstens 1000 Zeilen je Abfrage: seitenweise holen, bis zu 3000 Bäder
+    // Neu (perf.sql): alle Bäder als kompakte Liste in einer Antwort
+    const pins = this.noPins ? null : await this.sb.rpc('bahnfrei_pins', { w: b.west, s: b.south, e: b.east, n: b.north });
+    if (pins?.error?.code === 'PGRST202') this.noPins = true;
+    if (pins && !pins.error && Array.isArray(pins.data)) {
+      return (pins.data as unknown[][]).map(([id, name, type, lat, lng, city, region, country_code, continent, features, seasonal, access, status]) =>
+        toBath({ id, name, type, lat, lng, city, region, country_code, continent, features, seasonal, access, status }));
+    }
+    // Ältere Datenbank: höchstens 1000 Zeilen je Abfrage, seitenweise bis zu 3000 Bäder
     const rows: Row[] = [];
     for (let from = 0; from < 3000; from += 1000) {
-      const page = must(await this.sb.rpc('bahnfrei_baths_in_bbox', { w: b.west, s: b.south, e: b.east, n: b.north }).range(from, from + 999)) as Row[];
+      const page = must(await this.sb.rpc('bahnfrei_baths_in_bbox', { w: b.west, s: b.south, e: b.east, n: b.north }).select(BATH_COLS).range(from, from + 999)) as Row[];
       rows.push(...page);
       if (page.length < 1000) break;
     }
@@ -239,13 +269,22 @@ export class SupabaseApi implements Api {
 
   async bathsByIds(ids: string[]) {
     if (!ids.length) return [];
-    const rows = must(await this.sb.from('bahnfrei_baths').select('*').in('id', ids.slice(0, 500))) as Row[];
+    const rows = must(await this.sb.from('bahnfrei_baths').select(BATH_COLS).in('id', ids.slice(0, 500))) as Row[];
     return rows.map(toBath);
   }
 
   async bath(id: string): Promise<BathDetail | null> {
+    const one = this.noDetail ? null : await this.sb.rpc('bahnfrei_bath_detail', { p_id: id });
+    if (one?.error?.code === 'PGRST202') this.noDetail = true;
+    if (one && !one.error) {
+      const d = one.data as Row | null;
+      if (!d?.b) return null;
+      this.coverRows.set(id, d.cover ?? null);
+      return { ...toBath(d.b), stats: toStats(d.stats ?? {}), friends: (d.friends ?? []) as PublicProfile[], shape: d.shape ?? null };
+    }
+    // Ältere Datenbank (perf.sql fehlt): einzeln fragen
     const [b, stats, shape, visits] = await Promise.all([
-      this.sb.from('bahnfrei_baths').select('*').eq('id', id).maybeSingle(),
+      this.sb.from('bahnfrei_baths').select(BATH_COLS).eq('id', id).maybeSingle(),
       this.sb.rpc('bahnfrei_bath_stats', { p_id: id }),
       this.sb.rpc('bahnfrei_bath_shape', { p_id: id }),
       // Zugriffsregeln: nur Check-ins von Freunden (und eigene) sind sichtbar
@@ -258,10 +297,7 @@ export class SupabaseApi implements Api {
     for (const v of (visits.data ?? []) as Row[]) if (v.profiles) friends.set(v.user_id, { id: v.user_id, username: v.profiles.username });
     return {
       ...toBath(b.data),
-      stats: {
-        n: s.n ?? 0, overall: Number(s.overall ?? 0), clean: Number(s.clean ?? 0), temp: s.temp ?? null, crowd: s.crowd ?? null,
-        opt: Object.fromEntries(Object.entries((s.opt ?? {}) as Record<string, unknown>).map(([k, v]) => [k, Number(v)])),
-      },
+      stats: toStats(s),
       friends: [...friends.values()],
       shape: (shape.data as GeoJSON.Geometry) ?? null,
     };
@@ -270,7 +306,7 @@ export class SupabaseApi implements Api {
   async searchBaths(q: string) {
     const s = q.trim().replace(/[%_,()*]/g, '');
     if (s.length < 2) return [];
-    const rows = must(await this.sb.from('bahnfrei_baths').select('*').or(`name.ilike.%${s}%,city.ilike.%${s}%`).neq('status', 'closed').limit(30)) as Row[];
+    const rows = must(await this.sb.from('bahnfrei_baths').select(BATH_COLS).or(`name.ilike.%${s}%,city.ilike.%${s}%`).neq('status', 'closed').limit(30)) as Row[];
     return rows.map(toBath);
   }
 
@@ -321,20 +357,38 @@ export class SupabaseApi implements Api {
       await this.sb.storage.from(BUCKET).remove([path]);
       fail(error);
     }
-    const signed = await this.sb.storage.from(BUCKET).createSignedUrl(path, 3600);
-    return { id: data!.id, path, url: signed.data?.signedUrl };
+    return { id: data!.id, path, url: await this.signedUrl(path) };
   }
 
   // ---------- Titelbild je Bad (alle sehen es, jeder kann es ändern) ----------
 
+  private async signedUrl(path: string) {
+    const hit = signedGet(path);
+    if (hit) return hit;
+    const { data } = await this.sb.storage.from(BUCKET).createSignedUrl(path, SIGN_TTL);
+    if (data?.signedUrl) signedPut(path, data.signedUrl);
+    return data?.signedUrl;
+  }
+
+  /** Titelbild-Zeilen, die bath() schon mitgeliefert hat (null = keins) */
+  private coverRows = new Map<string, Row | null>();
+  /** perf.sql noch nicht ausgeführt: gleich die alten Abfragen nehmen */
+  private noPins = false;
+  private noDetail = false;
+
   async bathCover(bathId: string): Promise<BathCover | null> {
-    const { data } = await this.sb.from('bahnfrei_bath_covers')
-      .select('path, user_id, updated_at, profiles:bahnfrei_profiles(username)').eq('bath_id', bathId).maybeSingle();
+    let data: Row | null | undefined = this.coverRows.get(bathId);
+    this.coverRows.delete(bathId);
+    if (data === undefined) {
+      const r = await this.sb.from('bahnfrei_bath_covers')
+        .select('path, user_id, updated_at, profiles:bahnfrei_profiles(username)').eq('bath_id', bathId).maybeSingle();
+      data = r.data && { ...r.data, username: (r.data as Row).profiles?.username };
+    }
     if (!data) return null;
-    const signed = await this.sb.storage.from(BUCKET).createSignedUrl(data.path, 3600);
-    if (!signed.data?.signedUrl) return null;
-    const by = (data as Row).profiles?.username ?? null;
-    return { url: signed.data.signedUrl, by: data.user_id === this.me?.id ? null : by, mine: data.user_id === this.me?.id, at: data.updated_at };
+    const url = await this.signedUrl(data.path);
+    if (!url) return null;
+    const mine = data.user_id === this.me?.id;
+    return { url, by: mine ? null : data.username ?? null, mine, at: data.updated_at };
   }
 
   async setBathCover(bathId: string, image: Blob) {
@@ -406,7 +460,7 @@ export class SupabaseApi implements Api {
 
   async pendingSuggestions(): Promise<Suggestion[]> {
     const rows = must(await this.sb.from('bahnfrei_suggestions')
-      .select('id, kind, bath_id, payload, created_at, profiles:bahnfrei_profiles(username), baths:bahnfrei_baths(*)')
+      .select(`id, kind, bath_id, payload, created_at, profiles:bahnfrei_profiles(username), baths:bahnfrei_baths(${BATH_COLS})`)
       .eq('status', 'pending').order('created_at').limit(200)) as Row[];
     return rows.map((r) => ({
       id: r.id, kind: r.kind, payload: r.payload ?? {}, at: r.created_at, by: r.profiles?.username ?? '?',
@@ -469,7 +523,7 @@ export class SupabaseApi implements Api {
   async feed(): Promise<FeedItem[]> {
     const id = this.uid();
     const rows = must(await this.sb.from('bahnfrei_checkins')
-      .select('id, created_at, req, note, profiles:bahnfrei_profiles!bahnfrei_checkins_user_id_fkey(id, username), baths:bahnfrei_baths(*), photos:bahnfrei_photos(id, path), reactions:bahnfrei_reactions(emoji, user_id)')
+      .select(`id, created_at, req, note, profiles:bahnfrei_profiles!bahnfrei_checkins_user_id_fkey(id, username), baths:bahnfrei_baths(${BATH_COLS}), photos:bahnfrei_photos(id, path), reactions:bahnfrei_reactions(emoji, user_id)`)
       .neq('user_id', id).order('created_at', { ascending: false }).limit(50)) as Row[];
     const items = rows.map((r): FeedItem => {
       const reactions: FeedItem['reactions'] = {};
@@ -519,9 +573,14 @@ export class SupabaseApi implements Api {
 
   // ---------- Push-Mitteilungen (Edge Function „bahnfrei-push“, supabase/push.sql) ----------
 
-  async pushKey() {
+  /** Öffentlicher Schlüssel ändert sich praktisch nie: einmal holen, dann vom Gerät (spart den Funktionsaufruf beim Start) */
+  async pushKey(fresh = false) {
+    const KEY = 'bahnfrei-vapid';
+    const cached = fresh ? null : localStorage.getItem(KEY);
+    if (cached) return cached;
     const { data, error } = await this.sb.functions.invoke('bahnfrei-push', { body: { action: 'key' } });
     if (error || !data?.publicKey) throw new Error('Mitteilungen sind noch nicht eingerichtet (Edge Function „bahnfrei-push“ fehlt).');
+    try { localStorage.setItem(KEY, data.publicKey); } catch { /* egal */ }
     return data.publicKey as string;
   }
 

@@ -27,6 +27,7 @@ Die Datenbank liegt im **selben Supabase-Projekt wie zela-2027**, aber getrennt 
 3. `supabase/bath-covers.sql`: Titelbilder der Bäder (für alle sichtbar, jeder kann sie ändern)
 4. `supabase/dedupe-baths.sql`: doppelte Bäder unter 10 m mit gleichem Namen und Typ zusammenlegen. Danach räumt jeder Import automatisch auf; von Hand über die Aktion „Doppelte Bäder zusammenlegen“.
 5. `supabase/hardening.sql`: Absicherung (Freundschaften nicht umschreibbar, nur gültige Bewertungen, Vorschläge begrenzt, Admins können Bäder nicht löschen, nur JPEG bis 5 MB, Push nur an echte Push-Dienste). Am Ende zeigt sie eine Kontrollzeile, in der alles `true` sein sollte.
+6. `supabase/perf.sql`: weniger Anfragen und Daten (Kartenausschnitt und Bad-Seite in je einer kompakten Antwort). Ohne die Datei fällt die App auf die alten Abfragen zurück.
 
 8. **Ersten Admin festlegen** (danach ernennt ein Admin weitere direkt in der App unter Profil › Admin-Bereich): `update bahnfrei_profile_settings set is_admin = true where user_id = (select id from bahnfrei_profiles where username = 'deinname');`
 
