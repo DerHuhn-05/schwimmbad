@@ -1,11 +1,12 @@
-import { createLeanClient, type LeanClient } from './client';
-import type { LatLon } from '../lib/geo';
+import { createLeanClient, offlineError, type LeanClient } from './client';
+import { distanceM, type LatLon } from '../lib/geo';
+import { idbClear, idbGet, idbPut, isNetError, isOffline, markDown, markUp, netChanged } from '../lib/offline';
 import { COUNTRY_BELOW_ZOOM, GROUP_PX } from '../map/zoom';
 import {
   ApiError,
   type Api, type Bath, type BathCover, type BathPatch, type Suggestion, type BathDetail, type BathType, type Bounds, type CheckIn, type CheckInRefusal, type FeedItem,
   type Friends, type GridCell, type NearbyBath, type NotifyPrefs, type Photo, type PublicProfile, type Rating, type Reaction,
-  type ReportReason, type SignUpData, type SuggestionKind, type User,
+  type ReportReason, type SignUpData, type SuggestionKind, type SyncResult, type User,
 } from './types';
 
 // Echtes Backend (supabase/schema.sql). Alle Regeln prüft der Server; die App zeigt nur an.
@@ -18,11 +19,12 @@ const UPLOAD_TIMEOUT_MS = 60_000;
 
 type Row = Record<string, any>;
 
-const NOTIFY_DEFAULTS: NotifyPrefs = { req: true, friend: false, badge: true, incomplete: true, season: true, mail: true };
+const NOTIFY_DEFAULTS: NotifyPrefs = { req: true, friend: false, badge: true, incomplete: true, season: true, mail: true, streak: true, recap: true };
 const REFUSALS: CheckInRefusal[] = ['accuracy', 'too_far', 'cooldown', 'same_bath', 'missing_required', 'not_signed_in'];
 
 /** fetch mit Zeitlimit: im Bad ist das Netz oft schlecht, ein hängender Kreisel hilft niemandem */
 function timedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  if (navigator.onLine === false) return Promise.reject(offlineError());
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const upload = /\/storage\/v1\/object\//.test(url) && (init.method ?? 'GET').toUpperCase() !== 'GET';
   const ctrl = new AbortController();
@@ -34,7 +36,8 @@ function timedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<R
   init.signal?.addEventListener('abort', () => ctrl.abort(), { once: true });
   return fetch(input, { ...init, signal: ctrl.signal })
     .catch((e) => {
-      throw timedOut ? new Error('Zeitüberschreitung') : e;
+      // Als AbortError: postgrest-js wiederholt dann nicht noch dreimal (7 s), die App nimmt gleich den Gerätespeicher
+      throw timedOut ? offlineError('Zeitüberschreitung') : e?.name === 'AbortError' ? e : offlineError(`Failed to fetch (${e?.message ?? e})`);
     })
     .finally(() => clearTimeout(timer));
 }
@@ -59,8 +62,10 @@ function translate(msg: string): string {
   if (/bahnfrei_checkins_valid/.test(msg)) return 'Diese Bewertung enthält ungültige Angaben. Lade die App neu und versuch es noch einmal.';
   if (/bahnfrei_push_endpoint/.test(msg)) return 'Mitteilungen werden von diesem Browser nicht unterstützt.';
   if (/no_position/.test(msg)) return 'Zu diesem Bad gibt es keinen Standort. Annehmen geht nicht – lehn den Vorschlag ab.';
-  if (/Zeitüberschreitung|timeout|AbortError/i.test(msg)) return 'Der Server antwortet gerade nicht. Prüf deine Verbindung und versuch es noch einmal.';
+  if (/offline_too_old/.test(msg)) return 'Zu alt zum Nachreichen (höchstens 3 Tage).';
+  if (/\(offline\)/.test(msg)) return 'Keine Verbindung. Prüf dein Internet und versuch es noch einmal.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Keine Verbindung. Prüf dein Internet und versuch es noch einmal.';
+  if (/Zeitüberschreitung|timeout|AbortError/i.test(msg)) return 'Der Server antwortet gerade nicht. Prüf deine Verbindung und versuch es noch einmal.';
   return msg;
 }
 
@@ -123,12 +128,145 @@ function toCheckIn(r: Row): CheckIn {
   };
 }
 
+/** Offline gespeicherter Check-in (wartet auf Netz) */
+interface Queued {
+  id: string;
+  bath: Bath;
+  lat: number;
+  lon: number;
+  accuracy: number;
+  rating: Rating;
+  at: string;
+  photos: { id: string; blob: Blob }[];
+  /** schon angekommen, nur Fotos fehlen noch */
+  doneId?: string;
+}
+
+const SEEN_MAX = 5000, DETAILS_MAX = 40, OFFLINE_RADIUS_M = 250;
+const NO_NET = 'Keine Verbindung. Das geht erst wieder mit Netz.';
+const blobUrls = new Map<string, string>();
+const blobUrl = (p: { id: string; blob: Blob }) => blobUrls.get(p.id) ?? blobUrls.set(p.id, URL.createObjectURL(p.blob)).get(p.id)!;
+const toPending = (q: Queued): CheckIn => ({
+  ...q.rating, id: q.id, bath: q.bath, at: q.at, firstInBath: false, pending: true,
+  photos: q.photos.map((p) => ({ id: p.id, path: '', url: blobUrl(p) })),
+});
+const inBounds = (b: Bath, x: Bounds) => b.lat >= x.south && b.lat <= x.north && (x.west <= x.east ? b.lon >= x.west && b.lon <= x.east : b.lon >= x.west || b.lon <= x.east);
+
 export class SupabaseApi implements Api {
   private sb: LeanClient;
   private me: User | null = null;
 
   constructor(url: string, key: string) {
     this.sb = createLeanClient(url, key, { storageKey: 'bahnfrei-auth', fetch: timedFetch });
+  }
+
+  // ---------- Offline ----------
+
+  /** Gesehene Bäder (Karte, Suche, eigene Check-ins), damit Karte und „Bin ich hier?“ ohne Netz gehen */
+  private seen = new Map<string, Bath>();
+  private seenLoaded: Promise<void> | null = null;
+  private seenTimer: ReturnType<typeof setTimeout> | undefined;
+  private queue: Queued[] = [];
+  private queueLoaded: Promise<void> | null = null;
+  private syncing: Promise<SyncResult> | null = null;
+
+  private k(key: string) {
+    return `${this.uid()}:${key}`;
+  }
+
+  private loadSeen() {
+    return (this.seenLoaded ??= idbGet<Bath[]>('seen').then((l) => {
+      for (const b of l ?? []) if (!this.seen.has(b.id)) this.seen.set(b.id, b);
+    }));
+  }
+
+  private see(list: Bath[]) {
+    if (!list.length) return;
+    for (const b of list) this.seen.delete(b.id), this.seen.set(b.id, b);
+    clearTimeout(this.seenTimer);
+    this.seenTimer = setTimeout(() => this.loadSeen().then(() => {
+      const all = [...this.seen.values()];
+      idbPut('seen', all.slice(-SEEN_MAX));
+    }), 3000);
+  }
+
+  private loadQueue() {
+    return (this.queueLoaded ??= idbGet<Queued[]>(this.k('queue')).then((q) => void (this.queue = q ?? [])));
+  }
+
+  private saveQueue() {
+    netChanged();
+    return idbPut(this.k('queue'), this.queue);
+  }
+
+  /** Online fragen; ohne Netz (oder bei Netzfehler) aus dem Gerätespeicher. store: Ergebnis dort ablegen */
+  private async net<T>(live: () => Promise<T>, offline: () => Promise<T | undefined> | T | undefined, store?: string): Promise<T> {
+    if (!isOffline()) {
+      try {
+        const v = await live();
+        markUp();
+        if (store) idbPut(store, v);
+        return v;
+      } catch (e) {
+        if (!isNetError(e)) throw e;
+        markDown();
+      }
+    }
+    const v = await offline();
+    if (v !== undefined) return v;
+    throw new Error(NO_NET);
+  }
+
+  pending() {
+    return this.queue.length;
+  }
+
+  /** Wartende Check-ins nachreichen (mit ihrer echten Uhrzeit); hört beim ersten Netzfehler auf */
+  sync(): Promise<SyncResult> {
+    if (!this.me) return Promise.resolve({ done: 0, rejected: [] });
+    return (this.syncing ??= this.doSync().finally(() => (this.syncing = null)));
+  }
+
+  private async doSync(): Promise<SyncResult> {
+    await this.loadQueue();
+    const out: SyncResult = { done: 0, rejected: [] };
+    while (this.queue.length && !isOffline()) {
+      const q = this.queue[0];
+      try {
+        if (!q.doneId) {
+          q.doneId = (await this.checkInLive(q.bath.id, q, q.accuracy, q.rating, q.at)).id;
+          out.done++;
+          await this.saveQueue();
+        }
+        while (q.photos.length) {
+          await this.uploadPhoto(q.doneId, q.photos[0].blob);
+          q.photos.shift();
+          await this.saveQueue();
+        }
+      } catch (e) {
+        if (isNetError(e)) {
+          markDown();
+          break;
+        }
+        // Antwort ging unterwegs verloren, der Check-in ist aber angekommen: kein Grund zur Meldung
+        if (!q.doneId && !(await this.alreadyIn(q))) out.rejected.push({ bath: q.bath.name, code: e instanceof ApiError ? e.code : (e as Error).message });
+      }
+      this.queue.shift();
+      await this.saveQueue();
+    }
+    if (out.done) markUp();
+    return out;
+  }
+
+  private async alreadyIn(q: Queued) {
+    const t = Date.parse(q.at), m = 15 * 60_000;
+    const { count } = await this.sb.from('bahnfrei_checkins').select('id', { count: 'exact', head: true }).eq('user_id', this.uid()).eq('bath_id', q.bath.id)
+      .gte('created_at', new Date(t - m).toISOString()).lte('created_at', new Date(t + m).toISOString());
+    return !!count;
+  }
+
+  private pendingOf(id: string) {
+    return id.startsWith('offline-') ? this.queue.find((q) => q.id === id || q.photos.some((p) => p.id === id)) : undefined;
   }
 
   private uid(): string {
@@ -148,6 +286,7 @@ export class SupabaseApi implements Api {
       id, email, username: p.data.username, homeCity: st.home_city ?? '', favType: (st.fav_type as BathType) ?? null,
       notif: { ...NOTIFY_DEFAULTS, ...(st.notif ?? {}) }, isAdmin: !!st.is_admin,
     };
+    idbPut('me', this.me);
     return this.me;
   }
 
@@ -165,9 +304,24 @@ export class SupabaseApi implements Api {
   // ---------- Konto ----------
 
   async currentUser() {
-    const { data } = await this.sb.auth.getSession();
-    const u = data.session?.user;
-    return u ? this.loadMe(u.id, u.email ?? '') : null;
+    const live = this.sb.auth.getSession().then(({ data, error }) => {
+      const u = data.session?.user;
+      if (!u && error && isNetError(error)) throw error;
+      return u ? this.loadMe(u.id, u.email ?? '') : null;
+    });
+    const cached = await idbGet<User>('me');
+    if (!cached) return live;
+    // Schon einmal angemeldet: ohne Netz (oder wenn es hängt) mit dem gespeicherten Konto starten
+    const offline = () => (this.me ??= cached);
+    return new Promise<User | null>((res, rej) => {
+      const t = setTimeout(() => res(offline()), isOffline() ? 0 : 4000);
+      live.then((u) => (clearTimeout(t), res(u)), (e) => {
+        clearTimeout(t);
+        if (!isNetError(e)) return rej(e);
+        markDown();
+        res(offline());
+      });
+    });
   }
 
   async usernameAvailable(name: string) {
@@ -203,7 +357,16 @@ export class SupabaseApi implements Api {
 
   async signOut() {
     await this.sb.auth.signOut();
+    this.forget();
+  }
+
+  /** Abmelden: nichts vom Konto auf dem Gerät lassen */
+  private forget() {
     this.me = null;
+    this.queue = [];
+    this.queueLoaded = null;
+    idbClear();
+    netChanged();
   }
 
   async resetPassword(email: string) {
@@ -221,6 +384,7 @@ export class SupabaseApi implements Api {
     const id = this.uid();
     const next = { ...this.me!, ...patch };
     must(await this.sb.from('bahnfrei_profile_settings').update({ home_city: next.homeCity || null, fav_type: next.favType, notif: next.notif }).eq('user_id', id));
+    idbPut('me', next);
     return (this.me = next);
   }
 
@@ -234,12 +398,20 @@ export class SupabaseApi implements Api {
     for (let i = 0; i < paths.length; i += 100) await this.sb.storage.from(BUCKET).remove(paths.slice(i, i + 100));
     must(await this.sb.rpc('bahnfrei_delete_account'));
     await this.sb.auth.signOut();
-    this.me = null;
+    this.forget();
   }
 
   // ---------- Bäder ----------
 
   async bathsInBounds(b: Bounds) {
+    return this.net(async () => {
+      const list = await this.bathsInBoundsLive(b);
+      this.see(list);
+      return list;
+    }, async () => (await this.loadSeen(), [...this.seen.values()].filter((x) => inBounds(x, b))));
+  }
+
+  private async bathsInBoundsLive(b: Bounds) {
     // Neu (perf.sql): alle Bäder als kompakte Liste in einer Antwort
     const pins = this.noPins ? null : await this.sb.rpc('bahnfrei_pins', { w: b.west, s: b.south, e: b.east, n: b.north });
     if (pins?.error?.code === 'PGRST202') this.noPins = true;
@@ -258,6 +430,10 @@ export class SupabaseApi implements Api {
   }
 
   async bathOverview(b: Bounds, zoom: number, types: BathType[] = []): Promise<GridCell[]> {
+    return this.net(() => this.bathOverviewLive(b, zoom, types), () => []);
+  }
+
+  private async bathOverviewLive(b: Bounds, zoom: number, types: BathType[]): Promise<GridCell[]> {
     const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
     const args = { w: c(b.west, 180), s: c(b.south, 85), e: c(b.east, 180), n: c(b.north, 85), z: zoom, types: types.length ? types : null };
     let res = await this.sb.rpc('bahnfrei_bath_overview', { ...args, country_below: COUNTRY_BELOW_ZOOM, group_px: GROUP_PX });
@@ -269,11 +445,36 @@ export class SupabaseApi implements Api {
 
   async bathsByIds(ids: string[]) {
     if (!ids.length) return [];
-    const rows = must(await this.sb.from('bahnfrei_baths').select(BATH_COLS).in('id', ids.slice(0, 500))) as Row[];
-    return rows.map(toBath);
+    return this.net(async () => {
+      const list = (must(await this.sb.from('bahnfrei_baths').select(BATH_COLS).in('id', ids.slice(0, 500))) as Row[]).map(toBath);
+      this.see(list);
+      return list;
+    }, async () => (await this.loadSeen(), ids.flatMap((id) => this.seen.get(id) ?? [])));
   }
 
   async bath(id: string): Promise<BathDetail | null> {
+    // Zuletzt geöffnete Bäder bleiben auf dem Gerät; sonst wenigstens die Eckdaten aus der Karte
+    const all = () => idbGet<Record<string, BathDetail>>('details').then((d) => d ?? {});
+    return this.net(async () => {
+      const d = await this.bathLive(id);
+      if (d) all().then((m) => {
+        delete m[id];
+        m[id] = d;
+        const keys = Object.keys(m);
+        for (const k of keys.slice(0, Math.max(0, keys.length - DETAILS_MAX))) delete m[k];
+        idbPut('details', m);
+      });
+      return d;
+    }, async () => {
+      const d = (await all())[id];
+      if (d) return d;
+      await this.loadSeen();
+      const b = this.seen.get(id);
+      return b ? { ...b, stats: toStats({}), friends: [], shape: null } : undefined;
+    });
+  }
+
+  private async bathLive(id: string): Promise<BathDetail | null> {
     const one = this.noDetail ? null : await this.sb.rpc('bahnfrei_bath_detail', { p_id: id });
     if (one?.error?.code === 'PGRST202') this.noDetail = true;
     if (one && !one.error) {
@@ -306,38 +507,91 @@ export class SupabaseApi implements Api {
   async searchBaths(q: string) {
     const s = q.trim().replace(/[%_,()*]/g, '');
     if (s.length < 2) return [];
-    const rows = must(await this.sb.from('bahnfrei_baths').select(BATH_COLS).or(`name.ilike.%${s}%,city.ilike.%${s}%`).neq('status', 'closed').limit(30)) as Row[];
-    return rows.map(toBath);
+    return this.net(async () => {
+      const list = (must(await this.sb.from('bahnfrei_baths').select(BATH_COLS).or(`name.ilike.%${s}%,city.ilike.%${s}%`).neq('status', 'closed').limit(30)) as Row[]).map(toBath);
+      this.see(list);
+      return list;
+    }, async () => {
+      await this.loadSeen();
+      const l = s.toLowerCase();
+      return [...this.seen.values()].filter((b) => b.status !== 'closed' && (b.name.toLowerCase().includes(l) || b.city.toLowerCase().includes(l))).slice(0, 30);
+    });
+  }
+
+  /** Ohne Netz: gesehene Bäder nach Abstand zum Mittelpunkt (Fläche fehlt, daher großzügiger) */
+  private async around(pos: LatLon) {
+    await this.loadSeen();
+    return [...this.seen.values()].filter((b) => b.status !== 'closed').map((b) => ({ ...b, distance: Math.round(distanceM(pos, b)) })).sort((a, b) => a.distance - b.distance);
   }
 
   async nearby(pos: LatLon): Promise<NearbyBath[]> {
-    const rows = must(await this.sb.rpc('bahnfrei_nearby_baths', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
-    return rows.map((r) => ({ ...toBath(r.bath), distance: r.dist }));
+    return this.net(async () => {
+      const list = (must(await this.sb.rpc('bahnfrei_nearby_baths', { p_lat: pos.lat, p_lng: pos.lon })) as Row[]).map((r) => ({ ...toBath(r.bath), distance: r.dist }));
+      this.see(list);
+      return list;
+    }, async () => (await this.around(pos)).filter((b) => b.distance <= OFFLINE_RADIUS_M));
   }
 
   async nearest(pos: LatLon): Promise<NearbyBath | null> {
-    const rows = must(await this.sb.rpc('bahnfrei_nearest_bath', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
-    return rows[0] ? { ...toBath(rows[0].bath), distance: rows[0].dist } : null;
+    return this.net(async () => {
+      const rows = must(await this.sb.rpc('bahnfrei_nearest_bath', { p_lat: pos.lat, p_lng: pos.lon })) as Row[];
+      return rows[0] ? { ...toBath(rows[0].bath), distance: rows[0].dist } : null;
+    }, async () => (await this.around(pos))[0] ?? null);
   }
 
   // ---------- Check-ins ----------
 
   async myCheckIns() {
-    const rows = must(await this.sb.from('bahnfrei_checkins').select(CHECKIN_COLS).eq('user_id', this.uid()).order('created_at', { ascending: false }).limit(5000)) as Row[];
-    return this.withUrls(rows.map(toCheckIn));
+    const key = this.k('checkins');
+    const list = await this.net(async () => {
+      const rows = must(await this.sb.from('bahnfrei_checkins').select(CHECKIN_COLS).eq('user_id', this.uid()).order('created_at', { ascending: false }).limit(5000)) as Row[];
+      return this.withUrls(rows.map(toCheckIn));
+    }, () => idbGet<CheckIn[]>(key), key);
+    this.see(list.map((c) => c.bath));
+    await this.loadQueue();
+    return [...[...this.queue].reverse().filter((q) => !q.doneId).map(toPending), ...list];
   }
 
   async checkIn(bathId: string, pos: LatLon, accuracy: number, r: Rating) {
     this.uid();
-    const row = must(await this.sb.rpc('bahnfrei_check_in', {
+    if (!isOffline()) {
+      try {
+        return await this.checkInLive(bathId, pos, accuracy, r);
+      } catch (e) {
+        if (!isNetError(e)) throw e;
+        markDown();
+      }
+    }
+    // Ohne Netz: auf dem Gerät merken und nachreichen (der Server prüft dann Ort und Zeit)
+    await Promise.all([this.loadSeen(), this.loadQueue()]);
+    const bath = this.seen.get(bathId);
+    if (!bath) throw new Error(NO_NET);
+    const q: Queued = { id: `offline-${crypto.randomUUID()}`, bath, lat: pos.lat, lon: pos.lon, accuracy, rating: r, at: new Date().toISOString(), photos: [] };
+    this.queue.push(q);
+    await this.saveQueue();
+    return toPending(q);
+  }
+
+  private async checkInLive(bathId: string, pos: LatLon, accuracy: number, r: Rating, at?: string) {
+    const args: Row = {
       p_bath_id: bathId, p_lat: pos.lat, p_lng: pos.lon, p_accuracy: accuracy, p_req: r.req, p_opt: r.opt, p_act: r.act,
       p_meters: r.meters || null, p_dur: r.dur || null, p_note: r.note || null, p_feats: r.feats,
-    })) as Row;
+    };
+    let res = await this.sb.rpc('bahnfrei_check_in', at ? { ...args, p_at: at } : args);
+    // streak-offline.sql fehlt noch: ohne Uhrzeit (zählt dann ab jetzt)
+    if (at && res.error?.code === 'PGRST202') res = await this.sb.rpc('bahnfrei_check_in', args);
+    const row = must(res) as Row;
     this.flushPush(); // Freunde, die das eingeschaltet haben
     return toCheckIn(must(await this.sb.from('bahnfrei_checkins').select(CHECKIN_COLS).eq('id', row.id).single()) as Row);
   }
 
   async updateCheckIn(id: string, r: Rating) {
+    const q = this.pendingOf(id);
+    if (q) {
+      q.rating = r;
+      await this.saveQueue();
+      return toPending(q);
+    }
     const row = must(await this.sb.from('bahnfrei_checkins')
       .update({ req: r.req, opt: r.opt, act: r.act, meters: r.meters || null, dur: r.dur || null, note: r.note || null, feats: r.feats })
       .eq('id', id).select(CHECKIN_COLS).single()) as Row;
@@ -345,11 +599,23 @@ export class SupabaseApi implements Api {
   }
 
   async undoCheckIn(id: string) {
+    const q = this.pendingOf(id);
+    if (q) {
+      this.queue = this.queue.filter((x) => x !== q);
+      return void (await this.saveQueue());
+    }
     const { error } = await this.sb.rpc('bahnfrei_undo_checkin', { p_id: id });
     if (error) throw new Error(/undo_window/.test(error.message) ? 'Zurücknehmen geht nur in den ersten 5 Minuten.' : translate(error.message));
   }
 
   async uploadPhoto(checkinId: string, photo: Blob) {
+    const q = this.pendingOf(checkinId);
+    if (q) {
+      const p = { id: `offline-${crypto.randomUUID()}`, blob: photo };
+      q.photos.push(p);
+      await this.saveQueue();
+      return { id: p.id, path: '', url: blobUrl(p) };
+    }
     const path = `${this.uid()}/${checkinId}/${crypto.randomUUID()}.jpg`;
     fail((await this.sb.storage.from(BUCKET).upload(path, photo, { contentType: 'image/jpeg' })).error);
     const { data, error } = await this.sb.from('bahnfrei_photos').insert({ checkin_id: checkinId, path, no_people_confirmed: true }).select('id').single();
@@ -377,6 +643,14 @@ export class SupabaseApi implements Api {
   private noDetail = false;
 
   async bathCover(bathId: string): Promise<BathCover | null> {
+    if (isOffline()) return null;
+    return this.bathCoverLive(bathId).catch((e) => {
+      if (isNetError(e)) return null;
+      throw e;
+    });
+  }
+
+  private async bathCoverLive(bathId: string): Promise<BathCover | null> {
     let data: Row | null | undefined = this.coverRows.get(bathId);
     this.coverRows.delete(bathId);
     if (data === undefined) {
@@ -413,6 +687,11 @@ export class SupabaseApi implements Api {
   }
 
   async deletePhoto(photo: Photo) {
+    const q = this.pendingOf(photo.id);
+    if (q) {
+      q.photos = q.photos.filter((p) => p.id !== photo.id);
+      return void (await this.saveQueue());
+    }
     await this.sb.storage.from(BUCKET).remove([photo.path]);
     must(await this.sb.from('bahnfrei_photos').delete().eq('id', photo.id));
   }
@@ -547,8 +826,9 @@ export class SupabaseApi implements Api {
   // ---------- Merkliste, Vorschläge, Export ----------
 
   async bookmarks() {
-    const rows = must(await this.sb.from('bahnfrei_bookmarks').select('bath_id').eq('user_id', this.uid())) as Row[];
-    return rows.map((r) => r.bath_id as string);
+    const key = this.k('bookmarks');
+    return this.net(async () => (must(await this.sb.from('bahnfrei_bookmarks').select('bath_id').eq('user_id', this.uid())) as Row[]).map((r) => r.bath_id as string),
+      () => idbGet<string[]>(key), key);
   }
 
   async toggleBookmark(bathId: string) {
@@ -598,6 +878,7 @@ export class SupabaseApi implements Api {
 
   /** Fällige Mitteilungen verschicken lassen; bewusst ohne Warten und ohne Fehlermeldung */
   flushPush() {
+    if (isOffline()) return;
     this.sb.functions.invoke('bahnfrei-push', { body: { action: 'flush' } }).catch(() => {});
   }
 

@@ -244,3 +244,14 @@ select bahnfrei_bath_detail('way/1') -> 'b' ->> 'name' = 'Agrippabad' and jsonb_
 select bahnfrei_bath_detail('gibt/es-nicht') is null as detail_unknown_null;
 reset role;
 select not has_function_privilege('anon', 'public.bahnfrei_pins(double precision,double precision,double precision,double precision)', 'execute') as pins_not_anon;
+
+-- Offline-Check-ins nachreichen (p_at): echte Uhrzeit, höchstens 72 Stunden zurück, Regeln relativ zu diesem Zeitpunkt
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select abs(extract(epoch from (bahnfrei_check_in('way/2', 50.9353, 6.8740, 20, :'R', '{}', '{}', null, null, null, '{}', now() - interval '2 days')).created_at - (now() - interval '2 days'))) < 1 as offline_time_kept;
+select pg_temp.expect_error($$select bahnfrei_check_in('way/1', 50.9327, 6.9497, 20, '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}', '{}', '{}', null, null, null, '{}', now() - interval '4 days')$$, 'offline_too_old');
+select pg_temp.expect_error($$select bahnfrei_check_in('way/1', 50.9327, 6.9497, 20, '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}', '{}', '{}', null, null, null, '{}', now() - interval '2 days' + interval '2 minutes')$$, 'cooldown');
+select pg_temp.expect_error($$select bahnfrei_check_in('way/2', 50.9353, 6.8740, 20, '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}', '{}', '{}', null, null, null, '{}', now() - interval '2 days' + interval '3 hours')$$, 'same_bath');
+-- dazwischen in einem anderen Bad: erlaubt
+select (bahnfrei_check_in('way/1', 50.9327, 6.9497, 20, :'R', '{}', '{}', null, null, null, '{}', now() - interval '2 days' + interval '1 hour')).id is not null as offline_between_ok;
+reset role;

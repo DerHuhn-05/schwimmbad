@@ -48,18 +48,26 @@ const TEXT: Record<string, (d: Note['data']) => [string, string]> = {
   suggestion_accepted: (d) => ['Vorschlag übernommen', `Danke! Dein Vorschlag zu „${d.bath_name}“ ist jetzt für alle sichtbar.`],
   suggestion_rejected: (d) => ['Vorschlag nicht übernommen', `Deinen Vorschlag zu „${d.bath_name}“ haben wir nicht übernommen.`],
   review: (d) => ['Neuer Vorschlag zum Prüfen', `${d.bath_name || 'Ein Bad'} (von ${d.username})`],
+  streak: (d) => ['Serie in Gefahr', `Deine Serie: ${d.weeks} ${d.weeks == 1 ? 'Woche' : 'Wochen'} – heute noch schwimmen, sonst reißt sie.`],
+  weekly: (d) => ['Dein Wochenrückblick', `${d.count}× im Wasser, ${d.baths} ${d.baths == 1 ? 'Bad' : 'Bäder'}${d.meters ? `, ${(d.meters / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} km` : ''}.`],
+  year: (d) => [`Dein Bahnfrei-Jahr ${d.year}`, `${d.count} Check-ins – schau dir dein Jahr an und teil es.`],
 };
 
 /** Wohin ein Tipp auf die Mitteilung führt (die App liest ?open=…) */
 function target(n: Note) {
   if (n.kind.startsWith('friend_')) return `${APP_URL}?open=friends`;
   if (n.kind === 'review') return `${APP_URL}?open=admin`;
+  if (n.kind === 'weekly') return `${APP_URL}?open=recap:week`;
+  if (n.kind === 'year') return `${APP_URL}?open=recap:year`;
+  if (n.kind === 'streak') return `${APP_URL}?open=map`;
   if (n.kind === 'incomplete') return `${APP_URL}?open=checkin:${n.data.checkin_id}`;
   if (n.data.bath_id) return `${APP_URL}?open=bath:${n.data.bath_id}`;
   return APP_URL;
 }
 
 async function flush() {
+  // Serie/Rückblicke anlegen (fehlt die Funktion noch, einfach weiter)
+  await db.rpc('bahnfrei_reminders').then(() => {}, () => {});
   const now = new Date().toISOString();
   // nur frische Mitteilungen; Erinnerungen werden erst nach send_after fällig
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();

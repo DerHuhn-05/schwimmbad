@@ -4,6 +4,9 @@ import { enablePush, pushState, refreshPush, type PushState } from './lib/push';
 import { Icon, type IconName } from './components/Icon';
 import { Toast } from './components/ui';
 import { Celebration } from './components/Celebration';
+import { RecapSheet } from './components/Recap';
+import { StatusBars } from './components/StatusBars';
+import { lastWeek, lastYear, recap } from './lib/recap';
 import { load, save } from './lib/storage';
 import { fmtCountdown } from './lib/format';
 import { AuthFlow, LocationOnboarding, NotifyOnboarding, SetNewPassword } from './screens/AuthScreens';
@@ -57,6 +60,7 @@ function TabBar() {
   });
   return (
     <nav className="tabbar" aria-label="Hauptnavigation">
+      <StatusBars />
       {tabs.slice(0, 2)}
       {button}
       {tabs.slice(2)}
@@ -91,6 +95,14 @@ function useOpenFromPush() {
       app.setFlow({ k: 'rate', bath: c.bath, existing: c });
     } else if (k === 'bath' && id) app.push({ kind: 'bath', id });
     else if (k === 'friends') app.setTab('friends');
+    else if (k === 'map') app.setTab('map');
+    else if (k === 'recap') {
+      const p = id === 'year' ? lastYear() : lastWeek();
+      if (p) {
+        markRecap(p.key);
+        app.showRecap(p);
+      }
+    }
     else if (k === 'admin') app.push({ kind: 'admin' });
     else if (k === 'add' && id) {
       offerFriend(decodeURIComponent(id));
@@ -102,6 +114,21 @@ function useOpenFromPush() {
 }
 
 const PUSH_ASKED = 'bahnfrei-push-asked';
+const RECAP_SEEN = 'bahnfrei-recap-seen';
+const markRecap = (key: string) => save(RECAP_SEEN, [key, ...load<string[]>(RECAP_SEEN, []).filter((k) => k !== key)].slice(0, 20));
+
+/** Rückblick einmal von selbst zeigen: Jahr (ab 28.12.) vor Woche (montags für die Vorwoche), nur mit Check-ins */
+function useAutoRecap(ready: boolean) {
+  const app = useApp();
+  useEffect(() => {
+    if (!ready || !app.checkins.length || app.recap || app.flow || app.celebrations.length) return;
+    const seen = load<string[]>(RECAP_SEEN, []);
+    const p = [lastYear(), lastWeek()].find((x) => x && !seen.includes(x.key) && recap(app.checkins, x).count > 0);
+    if (!p) return;
+    markRecap(p.key);
+    app.showRecap(p);
+  }, [ready, app.checkins]); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 export function App() {
   const app = useApp();
@@ -147,6 +174,9 @@ export function App() {
   };
   // über den Link „Passwort zurücksetzen“ gekommen (siehe index.html)
   const [recovery, setRecovery] = useState(() => !!(window as Window & { __bahnfreiRecovery?: boolean }).__bahnfreiRecovery);
+
+  const main = !!app.user && !recovery && !(onboarding && app.location.status === 'off') && !pushAsk;
+  useAutoRecap(main);
 
   let body;
   if (!app.user) {
@@ -194,6 +224,7 @@ export function App() {
   return (
     <div className="app">
       {body}
+      {app.recap && app.user && <RecapSheet r={recap(app.checkins, app.recap)} onClose={() => app.showRecap(null)} />}
       <Celebration />
       {app.toast && <Toast key={app.toast.id} text={app.toast.text} kind={app.toast.kind} onDone={app.clearToast} />}
     </div>

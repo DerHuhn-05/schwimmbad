@@ -395,6 +395,7 @@ function Success({ flow }: { flow: Extract<Flow, { k: 'success' }> }) {
     flow.newBath ? `Neues Bad Nr. ${s.baths}` : `${s.perBath[b.id]}. Besuch hier`,
     flow.newCountry && `Land Nr. ${s.countries}: ${land}`,
     c.firstInBath && 'Du bist die erste Person hier',
+    c.pending && 'Ohne Netz gespeichert, wird nachgereicht',
     `${fmtTime(c.at)} Uhr`,
   ].filter(Boolean);
   const done = () => {

@@ -14,6 +14,8 @@ export function createLeanClient(url: string, key: string, opts: { storageKey: s
   });
   // Neue Schlüssel (sb_publishable_…) sind kein JWT: Edge Functions bekommen sie nicht als Bearer
   const authed = (keyAsBearer: boolean): Fetch => async (input, init) => {
+    // Ohne Netz gar nicht erst versuchen (sonst wartet getSession auf die Token-Erneuerung)
+    if (navigator.onLine === false) throw offlineError();
     const token = (await auth.getSession()).data.session?.access_token;
     const h = new Headers(init?.headers);
     if (!h.has('apikey')) h.set('apikey', key);
@@ -41,6 +43,13 @@ export function createLeanClient(url: string, key: string, opts: { storageKey: s
     },
   };
 }
+/** Als AbortError, damit postgrest-js nicht mehrfach wiederholt */
+export function offlineError(msg = 'Keine Verbindung (offline)') {
+  const e = new Error(msg);
+  e.name = 'AbortError';
+  return e;
+}
+
 type Res<T> = Promise<{ data: T | null; error: Error | null }>;
 
 /** Die fünf Speicher-Aufrufe der App, wie in @supabase/storage-js */

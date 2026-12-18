@@ -504,3 +504,14 @@ svg.i.pop{animation:icon-pop 460ms var(--ease-spring)}
 .celebrate-medal .medal>b{display:none}
 .legal-links{text-align:center;margin:var(--space-2) 0 0}
 .legal-links .link{font-size:inherit}
+/* Leiste über der Tab-Bar: offline, wartende Check-ins, Serie in Gefahr */
+.statusbar{position:absolute;left:12px;right:12px;bottom:calc(100% + 12px);display:flex;align-items:center;gap:var(--space-2);padding:10px 14px;font:500 14px/18px var(--font-text);text-align:left;background:var(--surface-raised);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 20px rgba(11,27,51,.16)}
+.statusbar .i{flex:none}
+.statusbar.risk{background:var(--lane);color:var(--on-lane);border-color:transparent}
+.statusbar .grow{flex:1;min-width:0}
+.statusbar-x{background:none;border:0;color:inherit;font:400 22px/1 var(--font-text);min-width:44px;min-height:32px;margin:-6px -10px -6px 0;cursor:pointer}
+.streak-row{display:flex;align-items:center;gap:var(--space-3);border-top:1px solid var(--line);padding-top:var(--space-3)}
+.streak-row b{font:700 28px/32px var(--font-display);font-stretch:125%}
+.recap-hero b{font-size:56px;line-height:60px}
+.medal-pending{opacity:.7}
+.streak-row .foot{max-width:9.5em}

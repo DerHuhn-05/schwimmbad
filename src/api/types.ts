@@ -126,6 +126,14 @@ export interface CheckIn extends Rating {
   at: string;
   firstInBath: boolean;
   photos: Photo[];
+  /** Offline gespeichert, wird nachgereicht */
+  pending?: boolean;
+}
+
+/** Ergebnis beim Nachreichen von Offline-Check-ins; code ist ein CheckInRefusal oder ein Meldungstext */
+export interface SyncResult {
+  done: number;
+  rejected: { bath: string; code: string }[];
 }
 
 export interface NotifyPrefs {
@@ -134,6 +142,10 @@ export interface NotifyPrefs {
   badge: boolean;
   incomplete: boolean;
   season: boolean;
+  /** „Serie in Gefahr“ am Sonntag */
+  streak: boolean;
+  /** Wochen- und Jahresrückblick */
+  recap: boolean;
   mail: boolean;
 }
 
@@ -274,4 +286,8 @@ export interface Api {
   savePushSubscription(sub: PushSubscriptionJSON): Promise<void>;
   removePushSubscription(endpoint: string): Promise<void>;
   flushPush(): void;
+
+  /** Offline gespeicherte Check-ins: Anzahl und nachreichen */
+  pending(): number;
+  sync(): Promise<SyncResult>;
 }

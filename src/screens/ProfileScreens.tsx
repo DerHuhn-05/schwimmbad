@@ -11,6 +11,8 @@ const NOTIFY: [keyof NotifyPrefs, string, string][] = [
   ['req', 'Freundschaftsanfragen', 'Anfrage bekommen oder angenommen, sofort'],
   ['friend', 'Freund hat eingecheckt', 'Sofort, für alle deine Freunde'],
   ['incomplete', 'Bewertung ergänzen', 'Einmal, 2 Stunden nach dem Check-in, wenn noch nichts ergänzt ist'],
+  ['streak', 'Serie in Gefahr', 'Sonntagnachmittag, wenn deine Wochenserie sonst reißt'],
+  ['recap', 'Wochen- und Jahresrückblick', 'Montags für die Vorwoche, Ende Dezember fürs ganze Jahr'],
 ];
 
 /** Profil & Einstellungen, Datenexport, Abmelden, Konto löschen, Rechtliches. */
@@ -112,7 +114,9 @@ export function ProfilePage() {
         </div>
         {confirmOut && (
           <Confirm
-            text="Möchtest du dich wirklich abmelden? Deine Check-ins bleiben gespeichert, du kannst dich jederzeit wieder anmelden."
+            text={api.pending()
+              ? `Achtung: ${api.pending()} Check-in${api.pending() > 1 ? 's warten' : ' wartet'} noch auf Netz und ${api.pending() > 1 ? 'gehen' : 'geht'} beim Abmelden verloren. Erst mit Netz öffnen, dann abmelden.`
+              : 'Möchtest du dich wirklich abmelden? Deine Check-ins bleiben gespeichert, du kannst dich jederzeit wieder anmelden.'}
             action="Abmelden"
             icon="logout"
             onConfirm={signOut}

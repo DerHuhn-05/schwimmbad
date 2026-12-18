@@ -4,6 +4,7 @@ import { Icon } from '../components/Icon';
 import { LanePips, Medal } from '../components/Medal';
 import { BADGES, BADGE_GROUPS, badgeState, laneName, type Badge } from '../lib/badges';
 import { nf } from '../lib/format';
+import { lastWeek, lastYear, streak } from '../lib/recap';
 import { useApp } from '../state/app';
 import { ProfileButton } from './CollectionScreens';
 
@@ -17,6 +18,8 @@ export function BadgesScreen() {
   // Nächste erreichbare Bahnen: größter Fortschritt zuerst
   const close = BADGES.filter((b) => !states.get(b.id)!.max && !(b.secret && !states.get(b.id)!.level))
     .sort((a, b) => states.get(b.id)!.progress - states.get(a.id)!.progress).slice(0, 3);
+  const run = streak(app.checkins);
+  const recaps = [lastYear(), lastWeek()].filter((p) => p !== null);
 
   return (
     <main>
@@ -34,6 +37,16 @@ export function BadgesScreen() {
             </div>
           </div>
           <div className="hero-bar" style={{ '--p': lanes / allLanes } as CSSProperties}><i /></div>
+          <div className="streak-row">
+            <Icon name="calendar" />
+            <span className="grow">
+              <span className="cap" style={{ display: 'block' }}>Wochenserie</span>
+              <b className="tabnum">{run.weeks}</b> {run.weeks === 1 ? 'Woche' : 'Wochen'} in Folge
+            </span>
+            <span className="foot" style={{ textAlign: 'right' }}>
+              {run.thisWeek ? 'Diese Woche geschafft' : run.atRisk ? 'Heute noch schwimmen!' : run.weeks ? 'Diese Woche noch offen' : 'Schwimm diese Woche, dann geht’s los'}
+            </span>
+          </div>
           {close.length > 0 && (
             <div className="next-up">
               <span className="cap">Als Nächstes</span>
@@ -55,6 +68,17 @@ export function BadgesScreen() {
             </div>
           )}
         </div>
+        {recaps.length > 0 && (
+          <div className="list" style={{ marginTop: 'var(--space-4)' }}>
+            {recaps.map((p) => (
+              <button key={p.key} className="li" onClick={() => app.showRecap(p)}>
+                <Icon name={p.kind === 'year' ? 'calendar' : 'wave'} />
+                <span className="grow">{p.kind === 'year' ? p.title : 'Wochenrückblick'}</span>
+                <Icon name="chev" className="chev" />
+              </button>
+            ))}
+          </div>
+        )}
         {BADGE_GROUPS.map((g) => {
           const list = BADGES.filter((b) => b.group === g);
           return (

@@ -85,3 +85,23 @@ delete from bahnfrei_friendships where addressee = '00000000-0000-0000-0000-0000
 insert into bahnfrei_friendships (requester, addressee) values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1');
 reset role;
 select count(*) = 1 as repeated_request_notified_once from bahnfrei_notifications where user_id = '00000000-0000-0000-0000-0000000000c1' and kind = 'friend_request';
+
+-- Serie in Gefahr, Wochen- und Jahresrückblick (Zeitpunkt vorgegeben; nur Service-Rolle)
+reset role;
+reset request.jwt.claim.sub;
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000d7', 'd7@x', '{"app":"bahnfrei","username":"dana"}');
+alter table bahnfrei_checkins disable trigger bahnfrei_notify_checkin;
+insert into bahnfrei_checkins (user_id, bath_id, req, meters, created_at) values
+ ('00000000-0000-0000-0000-0000000000d7', 'way/1', '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}', 1000, '2027-01-05 18:00+01'),
+ ('00000000-0000-0000-0000-0000000000d7', 'way/1', '{"overall":4,"clean":4,"temp":"angenehm","crowd":"leer"}', 1500, '2027-01-12 18:00+01');
+alter table bahnfrei_checkins enable trigger bahnfrei_notify_checkin;
+select bahnfrei_reminders('2027-01-24 12:00+01') = 0 as streak_not_before_16h;
+select bahnfrei_reminders('2027-01-24 17:00+01') >= 1 as streak_sunday;
+select (data ->> 'weeks')::int = 2 as streak_counts_weeks from bahnfrei_notifications where user_id = '00000000-0000-0000-0000-0000000000d7' and kind = 'streak';
+select bahnfrei_reminders('2027-01-24 18:00+01') = 0 as streak_once_per_week;
+select bahnfrei_reminders('2027-01-11 10:00+01') >= 1 and bahnfrei_reminders('2027-01-11 11:00+01') = 0 as weekly_once;
+select (data ->> 'meters')::int = 1000 as weekly_data from bahnfrei_notifications where user_id = '00000000-0000-0000-0000-0000000000d7' and kind = 'weekly';
+select bahnfrei_reminders('2026-12-28 10:00+01') = 0 as no_weekly_or_year_in_2026;
+select bahnfrei_reminders('2027-12-28 11:00+01') >= 1 as year_2027;
+select exists (select 1 from bahnfrei_notifications where kind = 'year' and data ->> 'year' = '2027') as year_2027_stored;
+select not has_function_privilege('authenticated', 'public.bahnfrei_reminders(timestamptz)', 'execute') as reminders_not_for_users;

@@ -41,7 +41,7 @@ export interface Stats {
 }
 
 /** Montag der Woche als Tageszahl – für Wochen-Serien */
-const weekNo = (d: Date) => Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000 + 3) / 7);
+export const weekNo = (d: Date) => Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000 + 3) / 7);
 
 /** Alle Sammel-Zahlen aus den eigenen Check-ins. */
 export function stats(checkins: CheckIn[], acceptedSuggestions = 0): Stats {

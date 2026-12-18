@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, type Bath, type CheckIn, type NearbyBath, type User } from '../api';
 import { stats, type Badge, type Stats } from '../lib/badges';
 import type { LatLon } from '../lib/geo';
-import { lockedUntil as calcLock, type Decline } from '../lib/rules';
+import { lockedUntil as calcLock, REFUSAL_TEXT, type Decline } from '../lib/rules';
+import type { Period } from '../lib/recap';
 import { load, save } from '../lib/storage';
 
 export type Tab = 'map' | 'collection' | 'friends' | 'badges';
@@ -79,6 +80,9 @@ interface AppCtx {
   /** Zähler: Daten haben sich geändert, Listen neu laden. */
   version: number;
   bump: () => void;
+  /** Geöffneter Wochen- oder Jahresrückblick */
+  recap: Period | null;
+  showRecap: (p: Period | null) => void;
 }
 
 const Ctx = createContext<AppCtx | null>(null);
@@ -102,6 +106,7 @@ export function AppProvider({ children, initialUser }: { children: ReactNode; in
   const [flow, setFlow] = useState<Flow | null>(null);
   const [declined, setDeclined] = useState<Record<string, Decline>>(() => load(DECLINED, {}));
   const watchId = useRef<number | null>(null);
+  const [recap, showRecap] = useState<Period | null>(null);
 
   const notify = useCallback((text: string, kind: Toast['kind'] = 'info') => setToast({ text, kind, id: Date.now() }), []);
   const clearToast = useCallback(() => setToast(null), []);
@@ -155,6 +160,28 @@ export function AppProvider({ children, initialUser }: { children: ReactNode; in
     api.acceptedSuggestions().then(setAccepted).catch(() => {});
   }, [user?.id, version, notify, remember]);
 
+  // Offline gespeicherte Check-ins nachreichen: beim Start, wenn Netz zurückkommt, beim Zurückkehren, jede Minute
+  useEffect(() => {
+    if (!user) return;
+    const run = () => api.sync().then(({ done, rejected }) => {
+      if (done || rejected.length) bump();
+      if (rejected.length) {
+        const why = rejected.map((r) => `${r.bath}: ${REFUSAL_TEXT[r.code as keyof typeof REFUSAL_TEXT] ?? r.code}`).join(' ');
+        notify(`${rejected.length === 1 ? 'Ein Offline-Check-in zählt nicht' : `${rejected.length} Offline-Check-ins zählen nicht`}. ${why}`, 'error');
+      } else if (done) notify(done === 1 ? 'Dein Offline-Check-in ist nachgereicht.' : `${done} Offline-Check-ins sind nachgereicht.`, 'success');
+    }).catch(() => {});
+    run();
+    const onVis = () => !document.hidden && run();
+    const t = setInterval(() => api.pending() && run(), 60_000);
+    window.addEventListener('online', run);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('online', run);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [user?.id, bump, notify]);
+
   // Standort nur, solange die App offen ist. Beim Wechsel in den Hintergrund endet die Abfrage.
   const stopWatch = useCallback(() => {
     if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
@@ -197,8 +224,8 @@ export function AppProvider({ children, initialUser }: { children: ReactNode; in
   const value: AppCtx = useMemo(() => ({
     user, setUser, tab, setTab, stack, push, pop, toast, notify, clearToast, location, requestLocation: startWatch,
     checkins, setCheckins, bookmarks, setBookmarks, baths, remember, stats: st, lockedUntil, flow, setFlow,
-    declined, decline, clearDecline, version, bump, celebrations, celebrate, nextCelebration,
-  }), [celebrations, celebrate, nextCelebration, user, tab, setTab, stack, push, pop, toast, notify, clearToast, location, startWatch, checkins, setCheckins, bookmarks,
+    declined, decline, clearDecline, version, bump, celebrations, celebrate, nextCelebration, recap, showRecap,
+  }), [recap, celebrations, celebrate, nextCelebration, user, tab, setTab, stack, push, pop, toast, notify, clearToast, location, startWatch, checkins, setCheckins, bookmarks,
     baths, remember, st, lockedUntil, flow, declined, decline, clearDecline, version, bump]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

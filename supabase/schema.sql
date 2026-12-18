@@ -862,3 +862,67 @@ $$;
 revoke execute on function public.bahnfrei_pins, public.bahnfrei_bath_detail from public, anon, authenticated;
 grant execute on function public.bahnfrei_pins, public.bahnfrei_bath_detail to authenticated;
 -- END perf
+
+-- ---------------------------------------------------------------------------
+-- Check-ins nachreichen (offline) – identisch mit streak-offline.sql
+-- ---------------------------------------------------------------------------
+-- BEGIN checkin-offline
+drop function if exists public.bahnfrei_check_in(text, double precision, double precision, double precision, jsonb, jsonb, text[], integer, integer, text, text[]);
+create or replace function public.bahnfrei_check_in(
+  p_bath_id text, p_lat double precision, p_lng double precision, p_accuracy double precision,
+  p_req jsonb, p_opt jsonb default '{}', p_act text[] default '{}', p_meters integer default null,
+  p_dur integer default null, p_note text default null, p_feats text[] default '{}', p_at timestamptz default null
+) returns public.bahnfrei_checkins
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  me uuid := auth.uid();
+  at_ timestamptz := coalesce(p_at, now());
+  here geometry := ST_SetSRID(ST_MakePoint(p_lng, p_lat), 4326);
+  b public.bahnfrei_baths;
+  last_c public.bahnfrei_checkins;
+  v_row public.bahnfrei_checkins;
+begin
+  if me is null then raise exception 'not_signed_in'; end if;
+  if at_ < now() - interval '72 hours' or at_ > now() + interval '5 minutes' then raise exception 'offline_too_old'; end if;
+  if p_accuracy is null or p_accuracy > 150 then raise exception 'accuracy'; end if;
+  if (p_req ->> 'overall')::int not between 1 and 5 or (p_req ->> 'clean')::int not between 1 and 5
+     or coalesce(p_req ->> 'temp', '') not in ('zu kalt', 'frisch', 'angenehm', 'warm', 'zu warm')
+     or coalesce(p_req ->> 'crowd', '') not in ('leer', 'entspannt', 'voll', 'überfüllt') then
+    raise exception 'missing_required';
+  end if;
+
+  select * into b from public.bahnfrei_baths where id = p_bath_id;
+  if not found or not ST_DWithin(b.geom::geography, here::geography, 75) then
+    raise exception 'too_far';
+  end if;
+
+  -- 5 Minuten Abstand zum zeitlich nächsten eigenen Check-in (davor oder danach – nachgereichte liegen dazwischen)
+  select * into last_c from public.bahnfrei_checkins where user_id = me
+    order by abs(extract(epoch from created_at - at_)) limit 1;
+  if found and abs(extract(epoch from last_c.created_at - at_)) < 300 then
+    raise exception 'cooldown' using detail = (last_c.created_at + interval '5 minutes')::text;
+  end if;
+  if exists (select 1 from public.bahnfrei_checkins where user_id = me and bath_id = p_bath_id
+             and created_at > at_ - interval '12 hours' and created_at < at_ + interval '12 hours') then
+    raise exception 'same_bath' using detail = (
+      select (max(created_at) + interval '12 hours')::text from public.bahnfrei_checkins
+      where user_id = me and bath_id = p_bath_id);
+  end if;
+  -- für die Sprung-Prüfung: der letzte Check-in vor diesem Zeitpunkt
+  select * into last_c from public.bahnfrei_checkins where user_id = me and created_at < at_ order by created_at desc limit 1;
+
+  insert into public.bahnfrei_checkins (user_id, bath_id, created_at, req, opt, act, meters, dur, note, feats, first_in_bath, suspicious)
+  values (
+    me, p_bath_id, at_, p_req, coalesce(p_opt, '{}'), coalesce(p_act, '{}'), p_meters, p_dur, p_note, coalesce(p_feats, '{}'),
+    not exists (select 1 from public.bahnfrei_checkins where bath_id = p_bath_id),
+    -- Unplausibler Sprung: schneller als 900 km/h seit dem letzten Check-in → markieren und prüfen.
+    case when last_c.id is null then false else (
+      ST_Distance((select center from public.bahnfrei_baths where id = last_c.bath_id)::geography, b.center::geography) / 1000
+        / greatest(extract(epoch from at_ - last_c.created_at) / 3600, 0.01) > 900
+    ) end
+  ) returning * into v_row;
+  return v_row;
+end $$;
+revoke execute on function public.bahnfrei_check_in from public, anon, authenticated;
+grant execute on function public.bahnfrei_check_in to authenticated;
+-- END checkin-offline

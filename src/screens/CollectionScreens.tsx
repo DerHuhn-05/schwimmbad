@@ -217,7 +217,7 @@ function Timeline({ checkins }: { checkins: CheckIn[] }) {
                 <MiniStars value={c.req.overall} />
               </div>
               <span className="sub">
-                {fmtDate(c.at)}, {fmtTime(c.at)} · {c.req.temp} · {c.req.crowd}{c.meters > 0 && ` · ${nf(c.meters)} m`}
+                {fmtDate(c.at)}, {fmtTime(c.at)} · {c.req.temp} · {c.req.crowd}{c.meters > 0 && ` · ${nf(c.meters)} m`}{c.pending && ' · wartet auf Netz'}
               </span>
               {c.note && <span style={{ fontSize: 15, lineHeight: '20px' }}>{c.note}</span>}
               {c.photos.some((p) => p.url) && (
